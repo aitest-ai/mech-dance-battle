@@ -110,3 +110,47 @@ import { build, starterProject } from '../public/js/starter.js';
   assert.equal(r.dance.poses.length, 2); assert.equal(ts(r), '0:0 1:1');
   console.log('直譯器通過');
 }
+
+// 6. M2：特效、解鎖限制、上色、五關
+import { LEVELS, checkLevel, unlocks } from '../public/js/levels.js';
+import { SONGS } from '../public/js/songs.js';
+{
+  const P8 = [P[0], P[1], P[2], { ...P[1], lu: 30, ru: 160 }, null, null, null, null];
+  const prac = { id: 'practice', bpm: 100, beats: 16 };
+  const go = (make, opts, song = prac, slots = P8) => { const compiled = runProject(build(make), slots, song, opts); return { compiled, result: compiled.dance && scoreDance(compiled.dance), songId: song.id }; };
+  // 特效與腳步：沒解鎖就忽略並提醒
+  let c = go(b => { b.hat([b.fx('煙火'), b.feet('踏步'), b.pose(1), b.wait(2), b.fx('閃光')]); }).compiled;
+  assert.deepEqual(c.dance.fx, [{ t: 0, k: 'firework' }, { t: 48, k: 'flash' }]); assert.equal(c.dance.feet.length, 1);
+  c = go(b => { b.hat([b.fx('煙火'), b.feet('踏步'), b.pose(1), b.pose(4)]); }, { feet: false, fx: false, cap: 2 }).compiled;
+  assert.equal(c.dance.fx.length + c.dance.feet.length, 0); assert.equal(c.warns.length, 3); assert.equal(c.dance.cues.length, 1);
+  // 上色
+  c = go(b => { b.hat([b.pose(1)]); b.paint([b.color('配色', '#123456'), b.name('閃電號')]); }).compiled;
+  assert.deepEqual(c.look, { accent: '#123456', name: '閃電號' }); assert.deepEqual(c.dance.look, c.look);
+  // 解鎖
+  assert.deepEqual(unlocks(0), { slots: 2, feet: false, fx: false, songs: false });
+  assert.deepEqual(unlocks(5), { slots: 8, feet: true, fx: true, songs: true });
+  assert.ok(SONGS.every(s => s.beats % 4 === 0 && s.bpm >= 60) && SONGS.filter(s => s.free).length === 1);
+  const ok = (n, ctx) => checkLevel(n, ctx).ok, why = (n, ctx) => checkLevel(n, ctx).why;
+  // 第 1 關：起始作品只排 8 拍不能過；排滿 16 拍可以
+  assert.ok(!ok(1, go(b => { b.hat([b.repeat(4, [b.pose(1), b.wait(1), b.pose(2), b.wait(1)])]); })));
+  assert.match(why(1, go(b => { b.hat([b.repeat(4, [b.pose(1), b.wait(1), b.pose(2), b.wait(1)])]); })), /第 9 拍/);
+  assert.ok(ok(1, go(b => { b.hat([b.repeat(8, [b.pose(1), b.wait(1), b.pose(2), b.wait(1)])]); })));
+  assert.ok(!ok(1, go(b => { b.hat([b.repeat(16, [b.pose(1), b.wait(1)])]); })));
+  // 第 2 關：要用重複、結構 12 分以上
+  assert.ok(!ok(2, go(b => { b.hat([b.repeat(8, [b.pose(1), b.wait(1), b.pose(2), b.wait(1)])]); })));
+  assert.ok(ok(2, go(b => { b.hat([b.repeat(2, [b.pose(1), b.wait(1), b.pose(2), b.wait(1), b.pose(1), b.wait(1), b.pose(2), b.wait(1)]), b.repeat(1, [b.pose(3), b.wait(1), b.pose(2), b.wait(1), b.pose(3), b.wait(1), b.pose(2), b.wait(1)]), b.repeat(2, [b.pose(1), b.wait(1), b.pose(3), b.wait(1)])]); })));
+  // 第 3 關：自己的積木，用兩次
+  const chorus = b => b.def('副歌', [b.pose(3), b.wait(1), b.pose(1), b.wait(1)]);
+  assert.match(why(3, go(b => { chorus(b); b.hat([b.call('副歌'), b.pose(2)]); })), /兩次/);
+  assert.ok(ok(3, go(b => { chorus(b); b.hat([b.call('副歌'), b.pose(2), b.wait(2), b.call('副歌')]); })));
+  // 第 4 關：變數放進舞步積木
+  assert.match(why(4, go(b => { b.hat([b.set('x', 1), b.pose(1)]); })), /數字/);
+  assert.ok(ok(4, go(b => { b.hat([b.set('拍', 1), b.repeat(4, [b.hit(b.v('拍'), 1), b.change('拍', 2)])]); })));
+  // 第 5 關：如果 + 現在第幾拍 + 後半不一樣
+  assert.match(why(5, go(b => { b.hat([b.repeat(8, [b.iff(b.op('gt', b.v('x'), 8), [b.pose(3)], [b.pose(1)]), b.wait(2)])]); })), /現在第幾拍/);
+  assert.ok(ok(5, go(b => { b.hat([b.repeat(8, [b.iff(b.op('gt', b.beat(), 8), [b.pose(3)], [b.pose(1)]), b.wait(1), b.pose(2), b.wait(1)])]); })));
+  // 程式停不下來就不能過關
+  assert.ok(!ok(2, go(b => { b.hat([b.forever([b.pose(1)])]); })));
+  assert.equal(LEVELS.length, 5);
+  console.log('五關與 M2 通過');
+}

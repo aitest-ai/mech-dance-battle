@@ -61,7 +61,27 @@ header label{font-size:13px;color:var(--mute);white-space:nowrap}
 #beatLamp s{width:12px;height:12px;border:1px solid var(--line);background:var(--panel);text-decoration:none}
 #beatLamp s.on{background:var(--cy);box-shadow:0 0 12px var(--cy)}
 #ctl{display:flex;gap:8px;padding:10px 12px 6px}
-#ctl .btn{flex:1}
+#ctl .btn{flex:1;padding:0 10px}
+#flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;mix-blend-mode:screen}
+#mechName{position:absolute;left:12px;top:10px;font:700 16px var(--hud);color:var(--ink);text-shadow:0 2px 8px #000;pointer-events:none}
+#banner{position:absolute;left:50%;top:10px;transform:translateX(-50%);font:700 28px var(--hud);color:var(--or);text-shadow:0 0 24px #000,0 2px 0 #000;opacity:0;transition:opacity .4s;pointer-events:none;white-space:nowrap;text-align:center}
+#banner small{display:block;font-size:14px;color:var(--ink)}
+body.big #banner{top:12%;font-size:56px}body.big #banner small{font-size:20px}
+#banner.on{opacity:1}
+#level{margin:4px 12px 0;padding:8px 10px;border:1px solid var(--line);border-left:3px solid var(--cy);background:var(--panel)}
+#level .lvTop{display:flex;justify-content:space-between;align-items:center;gap:8px}
+#level b{font:700 14px var(--hud);color:var(--cy)}
+#lvDots{display:flex;gap:4px}#lvDots i{width:10px;height:10px;border:1px solid var(--line);background:#07090d}#lvDots i.on{background:var(--cy);border-color:var(--cy)}
+#level p{margin:4px 0 0;font-size:13px}
+#lvWhy{color:var(--or)}#lvWhy:empty{display:none}#lvWhy.good{color:var(--ok);font-weight:700}
+.slot.locked canvas{opacity:.25}
+.slot.locked .btn{border-color:var(--line);background:#0008;color:var(--mute);font-weight:500;font-size:13px}
+/* 大舞台：舞台佔滿整個畫面 */
+body.big #side{position:fixed;inset:0;z-index:5000;display:flex;flex-direction:column;border:0}
+body.big #stage{flex:1 1 auto;height:auto;min-height:0}
+body.big #msg,body.big #timeline,body.big #legend,body.big #score,body.big #level{display:none!important}
+body.big #ctl{position:absolute;left:50%;bottom:44px;transform:translateX(-50%);width:min(520px,90vw);z-index:2}
+body.big #beatLamp{bottom:16px}
 #msg{margin:0 12px;font-size:13px;color:var(--or)}
 #msg:empty{display:none}
 #msg div{padding:2px 0}
@@ -99,7 +119,7 @@ header label{font-size:13px;color:var(--mute);white-space:nowrap}
     <button class="tab" id="tabCode" aria-selected="false">編舞</button>
     <span class="sp"></span>
     <label for="songSel">歌曲</label>
-    <select id="songSel"><option value="practice">練習曲　16 拍</option><option value="contest">比賽曲　32 拍</option></select>
+    <select id="songSel"></select>
   </header>
 
   <main id="pane">
@@ -122,8 +142,9 @@ header label{font-size:13px;color:var(--mute);white-space:nowrap}
   </main>
 
   <aside id="side">
-    <div id="stage"><div id="loading">機甲準備中</div><div id="beatLamp"><s></s><s></s><s></s><s></s></div></div>
-    <div id="ctl"><button class="btn hot" id="play">試跳</button><button class="btn ghost" id="stop" disabled>停止</button></div>
+    <div id="stage"><div id="loading">機甲準備中</div><div id="flash"></div><div id="mechName"></div><div id="banner"></div><div id="beatLamp"><s></s><s></s><s></s><s></s></div></div>
+    <div id="ctl"><button class="btn hot" id="play">試跳</button><button class="btn ghost" id="stop" disabled>停止</button><button class="btn ghost" id="big">大舞台</button></div>
+    <div id="level"><div class="lvTop"><b id="lvName"></b><span id="lvDots"></span></div><p id="lvGoal"></p><p id="lvWhy"></p></div>
     <div id="msg"></div>
     <div id="timeline"></div>
     <div id="legend"><span><i style="background:var(--ok)"></i>準</span><span><i style="background:var(--or)"></i>慢了</span><span><i style="background:var(--red)"></i>沒跳到</span></div>

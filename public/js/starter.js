@@ -11,7 +11,7 @@ export function build(make) {
   const chain = ids => { ids.forEach((k, i) => { if (i) { blocks[ids[i - 1]].next = k; blocks[k].parent = ids[i - 1]; } }); return ids[0]; };
   const sub = (k, name, ids) => { if (ids && ids.length) { chain(ids); blocks[k].inputs[name] = [2, ids[0]]; blocks[ids[0]].parent = k; } return k; };
   let y = 40;
-  const top = (k, ids) => { Object.assign(blocks[k], { topLevel: true, x: 40, y }); y += 60 + 56 * count(ids); if (ids.length) { chain(ids); blocks[k].next = ids[0]; blocks[ids[0]].parent = k; } return k; };
+  const top = (k, ids, x = 40) => { Object.assign(blocks[k], { topLevel: true, x, y: x === 40 ? y : 40 }); if (x !== 40) { if (ids.length) { chain(ids); blocks[k].next = ids[0]; blocks[ids[0]].parent = k; } return k; } y += 60 + 56 * count(ids); if (ids.length) { chain(ids); blocks[k].next = ids[0]; blocks[ids[0]].parent = k; } return k; };
   const count = ids => ids.reduce((s, k) => { let c = 1; for (const i of Object.values(blocks[k].inputs)) if (i[0] === 2) { let cur = i[1]; const list = []; while (cur) { list.push(cur); cur = blocks[cur].next; } c += count(list) + 0.5; } return s + c; }, 0);
   const varRef = name => { const vid = Object.keys(vars).find(k => vars[k][0] === name) || (() => { const k = id('var'); vars[k] = [name, 0]; return k; })(); return [name, vid]; };
   const msg = name => { const mid = Object.keys(broadcasts).find(k => broadcasts[k] === name) || (() => { const k = id('msg'); broadcasts[k] = name; return k; })(); return [name, mid]; };
@@ -24,6 +24,12 @@ export function build(make) {
     wait: beats => num(B('dance_wait'), 'BEATS', beats),
     waitSec: s => num(B('control_wait'), 'DURATION', s),
     feet: kind => B('dance_feet', { fields: { KIND: [kind, null] } }),
+    fx: kind => B('dance_fx', { fields: { KIND: [kind, null] } }),
+    def: (name, ids) => { const k = top(B('procedures_definition'), ids); const pr = B('procedures_prototype', { mutation: { tagName: 'mutation', children: [], proccode: name, argumentids: '[]', argumentnames: '[]', argumentdefaults: '[]', warp: 'false' } }); blocks[pr].shadow = true; blocks[pr].parent = k; blocks[k].inputs.custom_block = [1, pr]; return k; },
+    call: name => B('procedures_call', { mutation: { tagName: 'mutation', children: [], proccode: name, argumentids: '[]', warp: 'false' } }),
+    paint: ids => top(B('mechlook_whenPaint'), ids, 420),
+    color: (part, hex) => { const k = B('mechlook_setColor', { fields: { PART: [part, null] } }); blocks[k].inputs.COLOR = [1, [9, hex]]; return k; },
+    name: text => { const k = B('mechlook_setName'); blocks[k].inputs.TEXT = [1, [10, text]]; return k; },
     repeat: (times, ids) => sub(num(B('control_repeat'), 'TIMES', times), 'SUBSTACK', ids),
     forever: ids => sub(B('control_forever'), 'SUBSTACK', ids),
     iff: (cond, ids, els) => { const k = B(els ? 'control_if_else' : 'control_if'); blocks[k].inputs.CONDITION = [2, cond]; blocks[cond].parent = k; sub(k, 'SUBSTACK', ids); if (els) sub(k, 'SUBSTACK2', els); return k; },
@@ -42,9 +48,12 @@ export function build(make) {
       { isStage: true, name: 'Stage', variables: vars, lists: {}, broadcasts, blocks: {}, comments: {}, currentCostume: 0, costumes: [BLANK], sounds: [], volume: 100, layerOrder: 0, tempo: 60, videoTransparency: 50, videoState: 'off', textToSpeechLanguage: null },
       { isStage: false, name: '機甲', variables: {}, lists: {}, broadcasts: {}, blocks, comments: {}, currentCostume: 0, costumes: [{ ...BLANK, rotationCenterX: 0, rotationCenterY: 0 }], sounds: [], volume: 100, layerOrder: 1, visible: true, x: 0, y: 0, size: 100, direction: 90, draggable: false, rotationStyle: 'all around' },
     ],
-    monitors: [], extensions: ['dance'], meta: { semver: '3.0.0', vm: '0.2.0', agent: 'scratch-mech-lab-dance' },
+    monitors: [], extensions: ['dance', 'mechlook'], meta: { semver: '3.0.0', vm: '0.2.0', agent: 'scratch-mech-lab-dance' },
   };
 }
 
-// 學生第一次打開看到的程式：舞步 1、2 輪流，重複 4 次（共 8 拍），後半首留給學生自己編
-export const starterProject = () => build(b => { b.hat([b.repeat(4, [b.pose(1), b.wait(1), b.pose(2), b.wait(1)])]); });
+// 學生第一次打開看到的程式：舞步 1、2 輪流，重複 4 次（共 8 拍），後半首留給學生自己編；右邊是機甲的顏色
+export const starterProject = () => build(b => {
+  b.hat([b.repeat(4, [b.pose(1), b.wait(1), b.pose(2), b.wait(1)])]);
+  b.paint([b.color('主裝甲', '#c9d2dc'), b.color('配色', '#d63f7d'), b.color('光芒', '#52f6ff')]);
+});

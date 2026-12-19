@@ -1,5 +1,5 @@
-// 機甲街舞大賽：學生端頁面（教舞步 → 用 Scratch 積木編舞 → 試跳 → 自動評分）
-// 規格與接手說明見 docs/SPEC.md。這個檔案是唯一碰 DOM 的地方；pose.js、score.js、compile.js 都是純函式。
+// 機甲街舞大賽：學生端頁面（教舞步 → 用 Scratch 積木編舞 → 試跳 → 自動評分 → 過關解鎖）
+// 規格與接手說明見 docs/SPEC.md。這個檔案是唯一碰 DOM 的地方；pose.js、score.js、compile.js、levels.js、songs.js 都是純函式或純資料。
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { loadTemplate, makeMech } from './rig.js';
@@ -7,30 +7,41 @@ import { REST, fromLandmarks, smoothPose, poseDistance, clampPose } from './pose
 import { RULES, scoreDance, poseAt } from './score.js';
 import { runProject } from './compile.js';
 import { starterProject } from './starter.js';
+import { SONGS, songById, scheduleSong } from './songs.js';
+import { LEVELS, unlocks, slotUnlockLevel, checkLevel } from './levels.js';
 import * as ED from './editor.js';
 
 const $ = id => document.getElementById(id);
 const rad = d => d * Math.PI / 180;
-const SONGS = { practice: { bpm: 100, beats: 16 }, contest: { bpm: 100, beats: 32 } };
 const COUNT_IN = 4, MAX_SLOTS = 8;
 const COLORS = ['#52f6ff', '#ffb020', '#ff4fa3', '#5dff8a', '#c35cff', '#ffe14d', '#ff7a2e', '#7fb0ff'];
 const DEMO = [
   { lu: 150, lf: 0, ru: 150, rf: 0, lean: 0, head: 0 },
   { lu: 90, lf: 90, ru: 35, rf: -95, lean: -8, head: -6 },
   { lu: 20, lf: 100, ru: 135, rf: 0, lean: 10, head: 8 },
+  { lu: 90, lf: 0, ru: 90, rf: 0, lean: 0, head: 0 },
+  { lu: 160, lf: -40, ru: 20, rf: 0, lean: 14, head: 10 },
+  { lu: 45, lf: 110, ru: 45, rf: 110, lean: 0, head: 0 },
+  { lu: 20, lf: 0, ru: 160, rf: -40, lean: -14, head: -10 },
+  { lu: -20, lf: 70, ru: 120, rf: 60, lean: -6, head: 12 },
 ];
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 存不了就算了：這一次還是能玩 */ } },
 };
+// 老師試用時在網址後面加 ?unlock=all，五關全部打開（不會存起來）
+const ALL = new URLSearchParams(location.search).get('unlock') === 'all';
+let passed = ALL ? 5 : Math.max(0, Math.min(5, store.get('dance.level.v1', 0) | 0));
+const U = () => unlocks(passed);
 const savedSlots = store.get('dance.slots.v1', []);
 const S = {
   tab: 'teach', song: store.get('dance.song.v1', 'practice'), slots: Array.from({ length: MAX_SLOTS }, (_, i) => savedSlots[i] ? clampPose(savedSlots[i]) : null),
   project: store.get('dance.project.v1', null) || starterProject(), compiled: null, result: null,
-  live: null, liveOk: null, playing: null, shown: REST, peek: null, edReady: false,
+  live: null, liveOk: null, playing: null, shown: REST, peek: null, edReady: false, camReady: false, big: false, lookKey: '',
 };
-if (!SONGS[S.song]) S.song = 'practice';
-const song = () => SONGS[S.song];
+const songOpen = id => songById(id).free || U().songs;
+if (!songOpen(S.song)) S.song = 'practice';
+const song = () => songById(S.song);
 
 /* ---------------- 3D 舞台 ---------------- */
 const stage = $('stage');
@@ -39,15 +50,17 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
 renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 stage.prepend(renderer.domElement);
-const scene = new THREE.Scene(); scene.background = new THREE.Color(0x07090d); scene.fog = new THREE.Fog(0x07090d, 10, 26);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x05070b); scene.fog = new THREE.Fog(0x05070b, 12, 30);
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.45;
-const cam = new THREE.PerspectiveCamera(32, 1, 0.2, 60);
+const cam = new THREE.PerspectiveCamera(32, 1, 0.2, 80);
 function resize() {
   const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return;
   renderer.setSize(w, h, false); cam.aspect = w / h;
-  // 機甲舉手時大約高 2.6、寬 2.4：算出剛好裝得下的距離
-  const t = Math.tan(rad(cam.fov / 2)), d = Math.max(1.5 / t, 1.45 / (t * cam.aspect));
-  cam.position.set(0, 1.4, d); cam.lookAt(0, 1.24, 0); cam.updateProjectionMatrix();
+  // 機甲舉手時大約高 2.6、寬 2.4：算出剛好裝得下的距離；大舞台再拉遠，把整個舞台拍進來
+  const t = Math.tan(rad(cam.fov / 2)); let d = Math.max(1.5 / t, 1.45 / (t * cam.aspect));
+  if (S.big) { d = Math.max(3.4 / t, 5.6 / (t * cam.aspect)); cam.position.set(0, 2.2, d); cam.lookAt(0, 1.9, 0); }
+  else { cam.position.set(0, 1.4, d); cam.lookAt(0, 1.24, 0); }
+  cam.updateProjectionMatrix();
 }
 new ResizeObserver(resize).observe(stage);
 
@@ -59,16 +72,134 @@ function floorTex() {
   g.strokeStyle = '#223247'; g.lineWidth = 3; for (let i = 0; i <= n; i++) { g.beginPath(); g.moveTo(i * s, 0); g.lineTo(i * s, N); g.moveTo(0, i * s); g.lineTo(N, i * s); g.stroke(); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
-const floor = new THREE.Mesh(new THREE.CircleGeometry(5.5, 64), new THREE.MeshStandardMaterial({ map: floorTex(), roughness: 0.35, metalness: 0.5 }));
-floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+function dotTex() {
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c);
+}
+const DOT = dotTex();
+
+// 舞台：圓形平台、背後的 LED 牆、上方的燈架與會擺動的光束
+const metal = new THREE.MeshStandardMaterial({ color: 0x8a95a5, metalness: 0.9, roughness: 0.35 });
+const plat = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 5.8, 0.32, 72), new THREE.MeshStandardMaterial({ color: 0x10151d, roughness: 0.45, metalness: 0.6 }));
+plat.position.y = -0.16; plat.receiveShadow = true; scene.add(plat);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshStandardMaterial({ color: 0x05070a, roughness: 0.95 }));
+ground.rotation.x = -Math.PI / 2; ground.position.y = -0.32; scene.add(ground);
+const floor = new THREE.Mesh(new THREE.CircleGeometry(5.5, 72), new THREE.MeshStandardMaterial({ map: floorTex(), roughness: 0.35, metalness: 0.5 }));
+floor.rotation.x = -Math.PI / 2; floor.position.y = 0.001; floor.receiveShadow = true; scene.add(floor);
 const ringM = new THREE.MeshBasicMaterial({ color: 0x52f6ff, transparent: true, opacity: 0.5, toneMapped: false });
 const ring = new THREE.Mesh(new THREE.RingGeometry(1.5, 1.56, 96), ringM); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.01; scene.add(ring);
-const ring2 = new THREE.Mesh(new THREE.RingGeometry(5.4, 5.5, 96), new THREE.MeshBasicMaterial({ color: 0x2652c4, toneMapped: false })); ring2.rotation.x = -Math.PI / 2; ring2.position.y = 0.01; scene.add(ring2);
-const key = new THREE.SpotLight(0xffffff, 90, 20, 0.5, 0.5, 1.6); key.position.set(2.5, 6.5, 5); key.target.position.set(0, 1.2, 0); key.castShadow = true; key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -0.0005; scene.add(key, key.target);
-const spots = [[-4, 0x52f6ff], [4, 0xff4fa3]].map(([x, c]) => { const l = new THREE.SpotLight(c, 60, 18, 0.45, 0.7, 1.5); l.position.set(x, 5, -3); l.target.position.set(0, 1.2, 0); scene.add(l, l.target); return l; });
-scene.add(new THREE.HemisphereLight(0x8fb4ff, 0x10131a, 0.5));
+const edgeM = new THREE.MeshBasicMaterial({ color: 0x2652c4, toneMapped: false });
+const edge = new THREE.Mesh(new THREE.RingGeometry(5.4, 5.5, 96), edgeM); edge.rotation.x = -Math.PI / 2; edge.position.y = 0.01; scene.add(edge);
 
-let mech = null;
+const LED = { W: 320, H: 140, cols: 40, rows: 17 };
+const ledCv = document.createElement('canvas'); ledCv.width = LED.W; ledCv.height = LED.H; const ledG = ledCv.getContext('2d');
+const ledTex = new THREE.CanvasTexture(ledCv); ledTex.colorSpace = THREE.SRGBColorSpace;
+const wall = new THREE.Mesh(new THREE.PlaneGeometry(10.4, 4.55), new THREE.MeshBasicMaterial({ map: ledTex, toneMapped: false, color: 0xbbbbbb }));
+wall.position.set(0, 2.55, -4.6); scene.add(wall);
+const wallFrame = new THREE.Mesh(new THREE.BoxGeometry(10.8, 4.95, 0.2), new THREE.MeshStandardMaterial({ color: 0x151a22, metalness: 0.7, roughness: 0.4 }));
+wallFrame.position.set(0, 2.55, -4.72); scene.add(wallFrame);
+const hash = (a, b) => { const x = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return x - Math.floor(x); };
+function drawLED(time, pulse, beatIdx, playing) {
+  const g = ledG, cw = LED.W / LED.cols, chh = LED.H / LED.rows; g.fillStyle = '#020306'; g.fillRect(0, 0, LED.W, LED.H);
+  for (let c = 0; c < LED.cols; c++) {
+    const m = Math.min(c, LED.cols - 1 - c);
+    const lv = playing ? Math.min(1, pulse * (0.3 + 0.7 * hash(m, beatIdx)) + 0.15 * hash(m, beatIdx + 77) + 0.08) : 0.14 + 0.1 * Math.sin(time * 1.6 + m * 0.45);
+    const h = Math.round(lv * LED.rows);
+    for (let r = 0; r < LED.rows; r++) {
+      const on = r < h, k = r / LED.rows;
+      g.fillStyle = on ? `rgb(${Math.round(82 + 173 * k)},${Math.round(246 - 167 * k)},${Math.round(255 - 92 * k)})` : '#0b1220';
+      g.fillRect(c * cw + 1.5, LED.H - (r + 1) * chh + 1.5, cw - 3, chh - 3);
+    }
+  }
+  ledTex.needsUpdate = true;
+}
+
+for (const x of [-5.7, 5.7]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.22, 5.92, 0.22), metal); p.position.set(x, 2.64, -3.3); p.castShadow = true; scene.add(p); }
+const beam = new THREE.Mesh(new THREE.BoxGeometry(11.64, 0.22, 0.22), metal); beam.position.set(0, 5.6, -3.3); scene.add(beam);
+const lamps = [0x52f6ff, 0xff4fa3, 0xffb020, 0xffb020, 0xff4fa3, 0x52f6ff].map((c, i) => {
+  const g = new THREE.Group(); g.position.set(-4.5 + i * 1.8, 5.4, -3.3); scene.add(g);
+  const head = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.17, 0.3, 16), new THREE.MeshStandardMaterial({ color: 0x20252e, metalness: 0.8, roughness: 0.4 })); g.add(head);
+  const lens = new THREE.Mesh(new THREE.CircleGeometry(0.13, 16), new THREE.MeshBasicMaterial({ color: c, toneMapped: false })); lens.rotation.x = Math.PI / 2; lens.position.y = -0.151; g.add(lens);
+  const geo = new THREE.ConeGeometry(1.05, 6.4, 32, 1, true); geo.translate(0, -3.2, 0);
+  const cone = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.05, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+  g.add(cone); return { g, cone, i };
+});
+const key = new THREE.SpotLight(0xffffff, 90, 22, 0.5, 0.5, 1.6); key.position.set(2.5, 6.5, 5); key.target.position.set(0, 1.2, 0); key.castShadow = true; key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -0.0005; scene.add(key, key.target);
+const spots = [[-4, 0x52f6ff], [4, 0xff4fa3]].map(([x, c]) => { const l = new THREE.SpotLight(c, 60, 18, 0.45, 0.7, 1.5); l.position.set(x, 5, -3); l.target.position.set(0, 1.2, 0); scene.add(l, l.target); return l; });
+const hemi = new THREE.HemisphereLight(0x8fb4ff, 0x10131a, 0.5); scene.add(hemi);
+
+/* ---------------- 特效（不計分） ---------------- */
+const live = []; let flash = 0;
+const FX_COLORS = [0x52f6ff, 0xff4fa3, 0xffb020, 0x5dff8a, 0xc35cff, 0xffffff];
+function fireFx(kind) {
+  if (kind === 'flash') { flash = 0.85; return; }
+  if (kind === 'firework') {
+    for (let b = 0; b < 2; b++) {
+      const N = 140, pos = new Float32Array(N * 3), col = new Float32Array(N * 3), vel = [];
+      const cx = (Math.random() * 2 - 1) * 3.2, cy = 3.6 + Math.random() * 1.0, cz = -2.2 - Math.random() * 1.2, c1 = new THREE.Color(FX_COLORS[(Math.random() * 5) | 0]), c2 = new THREE.Color(0xffffff);
+      for (let i = 0; i < N; i++) {
+        const u = Math.random() * 2 - 1, th = Math.random() * Math.PI * 2, r = Math.sqrt(1 - u * u), sp = 1.6 + Math.random() * 1.2;
+        vel.push(new THREE.Vector3(r * Math.cos(th) * sp, u * sp, r * Math.sin(th) * sp));
+        pos.set([cx, cy, cz], i * 3); const c = i % 5 ? c1 : c2; col.set([c.r, c.g, c.b], i * 3);
+      }
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      const mat = new THREE.PointsMaterial({ size: 0.16, map: DOT, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+      const pts = new THREE.Points(geo, mat); scene.add(pts); let age = -b * 0.25;
+      live.push(dt => {
+        age += dt; if (age < 0) { pts.visible = false; return true; } pts.visible = true;
+        for (let i = 0; i < N; i++) { vel[i].y -= 2.0 * dt; vel[i].multiplyScalar(1 - dt * 0.9); pos[i * 3] += vel[i].x * dt; pos[i * 3 + 1] += vel[i].y * dt; pos[i * 3 + 2] += vel[i].z * dt; }
+        geo.attributes.position.needsUpdate = true; mat.opacity = Math.max(0, 1 - age / 1.8);
+        if (age > 1.8) { scene.remove(pts); geo.dispose(); mat.dispose(); return false; } return true;
+      });
+    }
+    return;
+  }
+  if (kind === 'confetti') {
+    const N = 180, mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.07, 0.11), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, transparent: true, toneMapped: false }), N);
+    const P = [], m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new THREE.Vector3(1, 1, 1);
+    for (let i = 0; i < N; i++) { P.push({ p: new THREE.Vector3((Math.random() * 2 - 1) * 3.6, 4.6 + Math.random() * 2, (Math.random() * 2 - 1) * 2.2), v: 0.8 + Math.random() * 0.6, ph: Math.random() * 6, r: new THREE.Vector3(Math.random() * 6, Math.random() * 6, Math.random() * 6), s: 2 + Math.random() * 4 }); mesh.setColorAt(i, new THREE.Color(FX_COLORS[i % 6])); }
+    scene.add(mesh); let age = 0;
+    live.push(dt => {
+      age += dt;
+      P.forEach((c, i) => {
+        if (c.p.y > 0.01) { c.p.y -= c.v * dt; c.p.x += Math.sin(age * 2 + c.ph) * 0.4 * dt; c.r.x += c.s * dt; c.r.y += c.s * 0.7 * dt; } else { c.p.y = 0.01; c.r.set(-Math.PI / 2, 0, c.r.z); } // 落地就平躺在地上
+        e.set(c.r.x, c.r.y, c.r.z); q.setFromEuler(e); m4.compose(c.p, q, one); mesh.setMatrixAt(i, m4);
+      });
+      mesh.instanceMatrix.needsUpdate = true; mesh.material.opacity = age > 6 ? Math.max(0, 1 - (age - 6)) : 1;
+      if (age > 7) { scene.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); return false; } return true;
+    });
+    return;
+  }
+  if (kind === 'fog') {
+    const sprites = [];
+    for (let i = 0; i < 14; i++) {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: DOT, color: 0xcfe6ff, transparent: true, opacity: 0, depthWrite: false }));
+      const a = (i / 14) * Math.PI * 2; s.position.set(Math.cos(a) * 0.6, 0.35, Math.sin(a) * 0.6); s.scale.setScalar(1.6); scene.add(s);
+      sprites.push({ s, dir: new THREE.Vector3(Math.cos(a), 0, Math.sin(a)), sp: 0.8 + Math.random() * 0.6 });
+    }
+    let age = 0;
+    live.push(dt => {
+      age += dt; const k = age / 3.5;
+      sprites.forEach(o => { o.s.position.addScaledVector(o.dir, o.sp * dt * (1 - k)); o.s.scale.setScalar(1.6 + k * 2.8); o.s.material.opacity = 0.32 * Math.sin(Math.min(1, k) * Math.PI); });
+      if (age > 3.5) { sprites.forEach(o => { scene.remove(o.s); o.s.material.dispose(); }); return false; } return true;
+    });
+  }
+}
+
+/* ---------------- 機甲 ---------------- */
+let TPL = null, mech = null;
+function buildMech(look) {
+  if (mech) mech.dispose();
+  mech = makeMech(TPL, look || 'hero');
+  mech.J.rifle.visible = false; mech.J.shield.visible = false; // 跳舞不拿武器
+  scene.add(mech.root);
+  $('mechName').textContent = (look && look.name) || '';
+}
+function syncLook() {
+  const look = S.compiled && S.compiled.look, k = JSON.stringify(look || null);
+  if (TPL && k !== S.lookKey) { S.lookKey = k; buildMech(look); }
+}
 const LEG = { L1: 0.469, L2: 0.508, H: 0.96 }; // 大腿、小腿長度與髖到腳踝的高度（從模型量的）
 // 腿用兩節骨頭反算：骨盆下降 dip、某一隻腳抬高 lift 時，另一隻腳的腳底還是貼在地上
 function legAngles(h) { const H = Math.max(0.55, Math.min(LEG.L1 + LEG.L2 - 0.002, h)); return [Math.acos((LEG.L1 ** 2 + H * H - LEG.L2 ** 2) / (2 * LEG.L1 * H)), Math.acos((LEG.L2 ** 2 + H * H - LEG.L1 ** 2) / (2 * LEG.L2 * H))]; }
@@ -110,26 +241,49 @@ const hint = (t, warn) => { $('hint').textContent = t; $('hint').classList.toggl
 
 /* ---------------- 舞步格 ---------------- */
 $('slots').innerHTML = S.slots.map((_, i) => `<div class="slot" style="--c:${COLORS[i]}"><b>舞步 ${i + 1}</b><button class="fig" data-peek="${i}" aria-label="看舞步 ${i + 1}"><canvas width="160" height="160"></canvas></button><button class="btn" data-rec="${i}" disabled>記住</button></div>`).join('');
-const slotCv = [...document.querySelectorAll('.slot canvas')];
+const slotEls = [...document.querySelectorAll('.slot')], slotCv = slotEls.map(s => s.querySelector('canvas'));
 function renderSlots() {
-  slotCv.forEach((c, i) => drawFigure(c, S.slots[i], COLORS[i]));
-  document.querySelectorAll('[data-rec]').forEach((b, i) => { b.textContent = S.slots[i] ? '重新記' : '記住'; });
-  ED.editor.steps = S.slots.filter(Boolean).length;
+  const cap = U().slots;
+  slotEls.forEach((el, i) => {
+    const locked = i >= cap, btn = el.querySelector('[data-rec]');
+    el.classList.toggle('locked', locked);
+    drawFigure(slotCv[i], locked ? null : S.slots[i], COLORS[i]);
+    btn.textContent = locked ? `第 ${slotUnlockLevel(i)} 關解鎖` : S.slots[i] ? '重新記' : '記住';
+    btn.disabled = locked || !S.camReady;
+  });
+  ED.editor.steps = S.slots.slice(0, cap).filter(Boolean).length;
 }
 function setSlot(i, pose) {
   S.slots[i] = clampPose(pose);
-  const twin = S.slots.findIndex((p, j) => p && j !== i && poseDistance(p, S.slots[i]) < RULES.DISTINCT);
+  const twin = S.slots.findIndex((p, j) => p && j !== i && j < U().slots && poseDistance(p, S.slots[i]) < RULES.DISTINCT);
   hint(twin >= 0 ? `舞步 ${i + 1} 和舞步 ${twin + 1} 太像了，換一個差多一點的姿勢分數會更高。` : `記住舞步 ${i + 1} 了。`, twin >= 0);
   store.set('dance.slots.v1', S.slots); renderSlots(); recompile();
 }
 $('slots').addEventListener('click', e => {
   const p = e.target.closest('[data-peek]'); if (!p) return;
-  const pose = S.slots[+p.dataset.peek]; if (pose && !S.playing) S.peek = { pose, until: performance.now() + 1500 };
+  const i = +p.dataset.peek, pose = S.slots[i]; if (pose && i < U().slots && !S.playing) S.peek = { pose, until: performance.now() + 1500 };
 });
 
+/* ---------------- 歌曲與關卡 ---------------- */
+function renderSongs() {
+  const sel = $('songSel');
+  sel.innerHTML = SONGS.map(s => `<option value="${s.id}"${songOpen(s.id) ? '' : ' disabled'}>${s.name}　${s.beats} 拍${songOpen(s.id) ? '' : '　第 5 關解鎖'}</option>`).join('');
+  if (!songOpen(S.song)) S.song = 'practice';
+  sel.value = S.song; ED.editor.song = song();
+}
+$('songSel').onchange = e => { S.song = e.target.value; store.set('dance.song.v1', S.song); ED.editor.song = song(); $('timeline').innerHTML = ''; recompile(); };
+function renderLevel(why, good) {
+  const L = LEVELS[passed];
+  $('lvName').textContent = L ? `第 ${L.n} 關　${L.name}` : '五關全部完成';
+  $('lvGoal').textContent = L ? L.goal : '所有舞步、腳步、特效和歌曲都可以用了。';
+  $('lvDots').innerHTML = LEVELS.map((_, i) => `<i class="${i < passed ? 'on' : ''}"></i>`).join('');
+  $('lvWhy').textContent = why || ''; $('lvWhy').classList.toggle('good', !!good);
+}
+
 /* ---------------- 編譯與時間軸 ---------------- */
-function currentProject() { return S.edReady ? ED.projectJSON() : S.project; }
-function compileNow() { S.compiled = runProject(currentProject(), S.slots, song()); return S.compiled; }
+const currentProject = () => S.edReady ? ED.projectJSON() : S.project;
+const slotsForCompile = () => S.slots.map((p, i) => i < U().slots ? p : null);
+function compileNow() { const u = U(); S.compiled = runProject(currentProject(), slotsForCompile(), song(), { feet: u.feet, fx: u.fx, cap: u.slots }); syncLook(); return S.compiled; }
 let compT = 0;
 function recompile() { clearTimeout(compT); compT = setTimeout(() => { if (S.playing) return; compileNow(); S.result = null; renderTimeline(); renderMsg(); $('score').classList.remove('on'); $('legend').classList.remove('on'); }, 250); }
 function renderMsg(extra) {
@@ -143,55 +297,40 @@ function renderTimeline() {
   if (tl.children.length !== n) tl.innerHTML = Array.from({ length: n }, (_, b) => `<div class="tc" title="第 ${b + 1} 拍"></div>`).join('');
   const cells = [...tl.children]; cells.forEach(el => { el.className = 'tc'; el.textContent = ''; delete el.dataset.m; });
   if (!c || !c.dance) return;
-  const marks = S.result ? S.result.detail.moves : null;
+  const marks = S.result ? S.result.detail.moves : null, rank = { ok: 1, late: 2, miss: 3 };
   c.dance.cues.forEach((cue, i) => {
     const b = Math.floor(cue.t / RULES.TPB), el = cells[b]; if (!el) return;
     const slot = c.slotOf[cue.p];
     if (el.children.length < 3) { const s = document.createElement('span'); s.textContent = slot + 1; s.style.setProperty('--c', COLORS[slot]); el.append(s); }
-    if (marks && marks[i]) { const m = marks[i], cls = m.s >= 1 ? 'ok' : m.s > 0 ? 'late' : 'miss', rank = { ok: 1, late: 2, miss: 3 }; if (rank[cls] > (+el.dataset.m || 0)) { el.dataset.m = rank[cls]; el.classList.remove('ok', 'late', 'miss'); el.classList.add(cls); } }
+    if (marks && marks[i]) { const m = marks[i], cls = m.s >= 1 ? 'ok' : m.s > 0 ? 'late' : 'miss'; if (rank[cls] > (+el.dataset.m || 0)) { el.dataset.m = rank[cls]; el.classList.remove('ok', 'late', 'miss'); el.classList.add(cls); } }
   });
 }
 
-/* ---------------- 音樂（瀏覽器直接合成，沒有授權問題） ---------------- */
+/* ---------------- 音樂 ---------------- */
 let actx = null, noiseBuf = null, out = null;
 function audio() {
   if (!actx) { actx = new (window.AudioContext || window.webkitAudioContext)(); noiseBuf = actx.createBuffer(1, actx.sampleRate, actx.sampleRate); const d = noiseBuf.getChannelData(0); let s = 1; for (let i = 0; i < d.length; i++) { s = (s * 16807) % 2147483647; d[i] = s / 1073741823.5 - 1; } }
   if (actx.state === 'suspended') actx.resume(); return actx;
 }
-function tone(t, f0, f1, dur, vol, type = 'sine') { const o = actx.createOscillator(), g = actx.createGain(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur); o.connect(g).connect(out); o.start(t); o.stop(t + dur + 0.02); }
-function noise(t, dur, vol, freq, q = 1, type = 'highpass') { const n = actx.createBufferSource(), f = actx.createBiquadFilter(), g = actx.createGain(); n.buffer = noiseBuf; f.type = type; f.frequency.value = freq; f.Q.value = q; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur); n.connect(f).connect(g).connect(out); n.start(t); n.stop(t + dur + 0.02); }
-function scheduleSong(t0, sg) {
-  const spb = 60 / sg.bpm, bass = [55, 55, 65.4, 49], lead = [440, 523.3, 659.3, 523.3, 392, 493.9, 587.3, 493.9];
-  out = actx.createGain(); out.gain.value = 0.8; out.connect(actx.destination);
-  for (let i = 0; i < COUNT_IN; i++) tone(t0 + (i - COUNT_IN) * spb, 1400, 1200, 0.06, 0.25, 'square');
-  for (let b = 0; b < sg.beats; b++) {
-    const t = t0 + b * spb, bar = Math.floor(b / 4);
-    tone(t, 150, 45, 0.22, 0.9);
-    if (b % 2 === 1) { noise(t, 0.16, 0.45, 1800, 0.8, 'bandpass'); tone(t, 220, 160, 0.08, 0.25, 'triangle'); }
-    noise(t, 0.04, 0.16, 7000); noise(t + spb / 2, 0.04, 0.22, 7000);
-    const f = bass[bar % 4]; tone(t, f, f, spb * 0.45, 0.35, 'sawtooth'); tone(t + spb * 0.75, f * 2, f * 2, spb * 0.2, 0.18, 'sawtooth');
-    if (bar >= 4) { const k = (b * 2) % 8; tone(t, lead[k], lead[k], spb * 0.4, 0.09, 'square'); tone(t + spb / 2, lead[k + 1], lead[k + 1], spb * 0.4, 0.09, 'square'); } // 後半首加一條旋律
-  }
-  tone(t0 + sg.beats * spb, 150, 40, 0.5, 0.9); noise(t0 + sg.beats * spb, 0.6, 0.3, 5000);
-}
 
 /* ---------------- 試跳與評分 ---------------- */
+let bannerT = 0;
+function banner(html, ms = 2600) { $('banner').innerHTML = html; $('banner').classList.add('on'); clearTimeout(bannerT); bannerT = setTimeout(() => $('banner').classList.remove('on'), ms); }
 function play() {
   if (S.playing) return;
   const c = compileNow(); S.result = null; renderTimeline(); $('score').classList.remove('on'); $('legend').classList.remove('on');
-  if (c.error) return renderMsg();
-  if (!c.dance.cues.length) return renderMsg();
-  renderMsg();
+  renderMsg(); if (c.error || !c.dance.cues.length) return;
   const result = scoreDance(c.dance), ctx = audio(), sg = song(), spb = 60 / sg.bpm;
-  const t0 = ctx.currentTime + 0.15 + COUNT_IN * spb; scheduleSong(t0, sg);
+  out = ctx.createGain(); out.gain.value = 0.75; out.connect(ctx.destination);
+  const t0 = ctx.currentTime + 0.15 + COUNT_IN * spb; scheduleSong(ctx, out, noiseBuf, t0, sg, COUNT_IN);
   const wall0 = performance.now() / 1000 + (t0 - ctx.currentTime);
-  S.playing = { result, dance: c.dance, clock: () => ctx.state === 'running' ? ctx.currentTime - t0 : performance.now() / 1000 - wall0 };
-  $('play').disabled = true; $('stop').disabled = false; $('songSel').disabled = true;
+  S.playing = { result, compiled: c, dance: c.dance, fxNext: 0, clock: () => ctx.state === 'running' ? ctx.currentTime - t0 : performance.now() / 1000 - wall0 };
+  $('play').disabled = true; $('stop').disabled = false; $('songSel').disabled = true; $('banner').classList.remove('on');
 }
 function endPlay(done) {
-  const r = S.playing.result; S.playing = null;
-  if (out) { out.gain.cancelScheduledValues(actx.currentTime); out.gain.setValueAtTime(out.gain.value, actx.currentTime); out.gain.linearRampToValueAtTime(0, actx.currentTime + (done ? 0.4 : 0.05)); const o = out; setTimeout(() => o.disconnect(), 700); }
-  [...$('timeline').children].forEach(c => c.classList.remove('now')); lamps.forEach(l => l.classList.remove('on'));
+  const P = S.playing, r = P.result; S.playing = null;
+  if (out) { out.gain.cancelScheduledValues(actx.currentTime); out.gain.setValueAtTime(out.gain.value, actx.currentTime); out.gain.linearRampToValueAtTime(0, actx.currentTime + (done ? 0.6 : 0.05)); const o = out; setTimeout(() => o.disconnect(), 900); }
+  [...$('timeline').children].forEach(c => c.classList.remove('now')); beatLamps.forEach(l => l.classList.remove('on'));
   $('play').disabled = false; $('stop').disabled = true; $('songSel').disabled = false;
   if (!done) return;
   S.result = r; renderTimeline(); $('legend').classList.add('on');
@@ -202,16 +341,25 @@ function endPlay(done) {
       : `${n} 個舞步有 ${onTime} 個準時。` + (lateN ? '差很遠的舞步來不及換，隔久一點再換。' : '') + (offGrid ? '有些舞步沒有對在拍點或半拍上。' : ''),
     rich: `用了 ${d.distinct} 種舞步，目標 ${d.target} 種。${d.distinct > 1 && d.spread < 0.7 ? '舞步之間再差多一點。' : ''}`,
     struct: d.kinds === 1 ? '每個小節都一樣，加一點變化。' : d.kinds === nb ? '每個小節都不一樣，讓其中一段重複出現。' : d.still > RULES.STILL_OK ? '有重複也有變化，但太多小節沒有動。' : '有重複，也有變化。',
-    done: S.compiled && S.compiled.dance.timeout ? '程式停不下來。' : d.missed ? `有 ${d.missed} 個舞步沒跳到。` : r.done >= 10 ? '從頭跳到尾。' : '有些小節沒有舞步，或是最後沒有收尾。',
+    done: P.dance.timeout ? '程式停不下來。' : d.missed ? `有 ${d.missed} 個舞步沒跳到。` : r.done >= 10 ? '從頭跳到尾。' : '有些小節沒有舞步，或是最後沒有收尾。',
   };
   const box = (k, name, max) => `<div class="sc"><span>${name}</span><b>${r[k]}<small> / ${max}</small></b><p>${why[k]}</p></div>`;
   $('score').innerHTML = `<div class="sc total"><span>系統分數</span><b>${r.auto}<small> / ${r.max}</small></b></div>` + box('beat', '節拍準度', 20) + box('rich', '舞步豐富度', 15) + box('struct', '編排結構', 15) + box('done', '穩定完成', 10);
   $('score').classList.add('on');
+  let extra = '';
+  if (passed < 5) {
+    const L = LEVELS[passed], res = checkLevel(L.n, { compiled: P.compiled, result: r, songId: P.dance.song || S.song });
+    if (res.ok) { passed++; if (!ALL) store.set('dance.level.v1', passed); renderSlots(); renderSongs(); renderLevel(`過關！${L.reward}。`, true); extra = `<small>第 ${L.n} 關過關</small>`; fireFx('confetti'); }
+    else renderLevel(res.why, false);
+  }
+  banner(`${r.auto} 分${extra}`, 3200);
 }
 $('play').onclick = play;
 $('stop').onclick = () => S.playing && endPlay(false);
+$('big').onclick = () => { S.big = !S.big; document.body.classList.toggle('big', S.big); $('big').textContent = S.big ? '回到編輯' : '大舞台'; setTimeout(resize, 30); };
+addEventListener('keydown', e => { if (e.key === 'Escape' && S.big) $('big').click(); });
 
-/* ---------------- 分頁、歌曲、編輯器 ---------------- */
+/* ---------------- 分頁與編輯器 ---------------- */
 let saveT = 0;
 async function openEditor() {
   if (S.edReady || openEditor.busy) return; openEditor.busy = true;
@@ -230,8 +378,6 @@ function setTab(tab) {
   if (tab === 'code') { openEditor(); setTimeout(() => window.dispatchEvent(new Event('resize')), 50); }
 }
 $('tabTeach').onclick = () => setTab('teach'); $('tabCode').onclick = () => setTab('code');
-$('songSel').value = S.song; ED.editor.song = song();
-$('songSel').onchange = e => { S.song = e.target.value; store.set('dance.song.v1', S.song); ED.editor.song = song(); $('timeline').innerHTML = ''; recompile(); };
 addEventListener('pagehide', () => { if (S.edReady) store.set('dance.project.v1', JSON.parse(ED.projectJSON())); });
 
 /* ---------------- 鏡頭與姿勢辨識（影像只在這台電腦裡處理，不會上傳） ---------------- */
@@ -251,17 +397,20 @@ async function startCamera() {
     const files = await FilesetResolver.forVisionTasks(base + '/wasm');
     const make = delegate => PoseLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: model, delegate }, runningMode: 'VIDEO', numPoses: 1 });
     try { landmarker = await make('GPU'); } catch { landmarker = await make('CPU'); }
-    S.mpSource = local ? 'local' : 'cdn';
+    S.mpSource = local ? 'local' : 'cdn'; S.camReady = true;
     msg.style.display = 'none'; overlay.width = video.videoWidth; overlay.height = video.videoHeight;
-    document.querySelectorAll('[data-rec]').forEach(b => b.disabled = false);
-    hint('按「記住」後有 3 秒可以擺好姿勢。');
+    renderSlots(); hint('按「記住」後有 3 秒可以擺好姿勢。');
   } catch (e) {
     console.warn(e);
     msg.innerHTML = `<p>${e && e.name === 'NotAllowedError' ? '鏡頭沒有打開。請在網址列旁邊允許使用鏡頭，再按一次。' : '鏡頭或姿勢辨識沒有啟動成功。'}</p><button class="btn hot" id="camOn">再試一次</button><button class="btn ghost" id="demo">用示範舞步</button>`;
     bindCamButtons();
   }
 }
-function useDemo() { DEMO.forEach((p, i) => { S.slots[i] = clampPose(p); }); store.set('dance.slots.v1', S.slots); $('camMsg').innerHTML = '<p>已放入三個示範舞步。</p><button class="btn ghost" id="camOn">改用鏡頭</button>'; bindCamButtons(); renderSlots(); recompile(); hint('到「編舞」用積木把舞步排進拍子。'); }
+function useDemo() {
+  DEMO.forEach((p, i) => { S.slots[i] = clampPose(p); }); store.set('dance.slots.v1', S.slots);
+  $('camMsg').innerHTML = '<p>已放入示範舞步。</p><button class="btn ghost" id="camOn">改用鏡頭</button>'; bindCamButtons();
+  renderSlots(); recompile(); hint('到「編舞」用積木把舞步排進拍子。');
+}
 function bindCamButtons() { const a = $('camOn'), b = $('demo'); if (a) a.onclick = startCamera; if (b) b.onclick = useDemo; }
 bindCamButtons();
 
@@ -296,40 +445,47 @@ function tickRecord(now) {
 }
 
 /* ---------------- 主迴圈 ---------------- */
-const lamps = [...document.querySelectorAll('#beatLamp s')];
+const beatLamps = [...document.querySelectorAll('#beatLamp s')];
 const clock = new THREE.Clock();
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.05, clock.getDelta());
+  const dt = Math.min(0.05, clock.getDelta()), time = now / 1000;
   track(now); tickRecord(now);
   if (!mech) return;
-  let target = S.tab === 'teach' && S.live && S.liveOk ? S.live : REST, legs = {}, snap = false, pulse = 0;
+  let target = S.tab === 'teach' && S.live && S.liveOk ? S.live : REST, legs = {}, snap = false, pulse = 0, beatIdx = 0;
   if (S.peek) { if (now < S.peek.until) target = S.peek.pose; else S.peek = null; }
   if (S.playing) {
-    const t = S.playing.clock(), sg = song(), spb = 60 / sg.bpm, sim = S.playing.result.sim;
+    const P = S.playing, t = P.clock(), sg = song(), spb = 60 / sg.bpm, sim = P.result.sim;
     target = poseAt(sim, t); snap = true;
-    const beatF = t / spb, ph = beatF - Math.floor(beatF), b = Math.floor(beatF); pulse = Math.exp(-ph * 5);
-    if (beatF > -COUNT_IN) legs = legsAt(feetAt(S.playing.dance, Math.max(0, beatF) * RULES.TPB), beatF);
+    const beatF = t / spb, ph = beatF - Math.floor(beatF), b = Math.floor(beatF); beatIdx = b; pulse = Math.exp(-ph * 5);
+    if (beatF > -COUNT_IN) legs = legsAt(feetAt(P.dance, Math.max(0, beatF) * RULES.TPB), beatF);
+    const fx = P.dance.fx || []; while (P.fxNext < fx.length && fx[P.fxNext].t <= beatF * RULES.TPB) fireFx(fx[P.fxNext++].k);
     const cells = $('timeline').children; for (let i = 0; i < cells.length; i++) cells[i].classList.toggle('now', i === b);
-    const lb = ((b % 4) + 4) % 4; lamps.forEach((l, i) => l.classList.toggle('on', i === lb && ph < 0.5));
+    const lb = ((b % 4) + 4) % 4; beatLamps.forEach((l, i) => l.classList.toggle('on', i === lb && ph < 0.5));
     if (t > sim.duration + 0.6) endPlay(true);
   }
   const k = snap ? 1 : 1 - Math.exp(-dt * 12);
   S.shown = smoothPose(S.shown, target, k);
   mech.update(dt); applyPose(S.shown, legs);
+  // 舞台燈光跟著拍子
+  const playing = !!S.playing;
   ringM.opacity = 0.25 + pulse * 0.6; ring.scale.setScalar(1 + pulse * 0.08);
+  edgeM.color.setHSL(playing ? (0.6 + 0.25 * Math.sin(time * 0.7)) % 1 : 0.62, 0.7, 0.35 + pulse * 0.25);
   spots[0].intensity = 45 + pulse * 60; spots[1].intensity = 45 + pulse * 60;
+  lamps.forEach(L => { L.g.rotation.set(0.5 + (playing ? 0.12 * Math.sin(time * 1.3 + L.i) : 0), 0, (playing ? 0.45 : 0.15) * Math.sin(time * (playing ? 1.1 : 0.4) + L.i * 1.2)); L.cone.material.opacity = 0.035 + (playing ? 0.05 + pulse * 0.08 : 0.01); });
+  drawLED(time, pulse, beatIdx, playing);
+  for (let i = live.length - 1; i >= 0; i--) if (!live[i](dt)) live.splice(i, 1);
+  flash *= Math.exp(-dt * 7); $('flash').style.opacity = flash.toFixed(3); hemi.intensity = 0.5 + flash * 3;
   renderer.render(scene, cam);
 }
 
 (async () => {
-  renderSlots(); compileNow(); renderTimeline(); renderMsg();
+  renderSongs(); renderLevel(); renderSlots(); compileNow(); renderTimeline(); renderMsg();
   const { default: b64 } = await import('../assets/mechglb.js');
-  mech = makeMech(await loadTemplate(b64), 'hero');
-  mech.J.rifle.visible = false; mech.J.shield.visible = false; // 跳舞不拿武器
-  scene.add(mech.root); $('loading').remove(); resize();
+  TPL = await loadTemplate(b64); S.lookKey = '__'; syncLook();
+  $('loading').remove(); resize();
   requestAnimationFrame(frame);
 })();
 
 // 給自動測試與接手的人用
-window.__dance = { S, ED, setSlot, useDemo, play, setTab, compileNow, scoreDance, peek: p => { S.peek = { pose: clampPose(p), until: Infinity }; }, legs: null };
+window.__dance = { S, ED, setSlot, useDemo, play, setTab, compileNow, scoreDance, fireFx, peek: p => { S.peek = { pose: clampPose(p), until: Infinity }; }, get passed() { return passed; } };

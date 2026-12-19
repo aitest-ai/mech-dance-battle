@@ -7,6 +7,8 @@ import { RULES } from './score.js';
 export const STEP_LIMIT = 20000;   // 最多跑幾步，超過就當成停不下來
 export const MAX_CUES = 2000;
 export const FEET = Object.freeze({ 律動: 'bounce', 踏步: 'step', 定格: 'still' });
+export const FX = Object.freeze({ 閃光: 'flash', 煙火: 'firework', 彩帶: 'confetti', 乾冰: 'fog' });
+export const ALL_OPEN = Object.freeze({ feet: true, fx: true, cap: 8 });
 
 class SongEnd extends Error {}     // 拍子走到歌曲結尾：這一段程式正常結束
 class TooLong extends Error {}     // 超過步數上限
@@ -21,6 +23,7 @@ class DanceBrain extends Brain {
   }
   cue(beat0, step) {
     const k = Math.round(toNum(step));
+    if (k > this.opts.cap && k <= this.slots.length) { this.warns.add(`舞步 ${k} 還沒有解鎖。`); return; }
     if (!(k >= 1 && k <= this.slots.length) || !this.slots[k - 1]) { this.warns.add(k >= 1 && k <= this.slots.length ? `舞步 ${k} 還沒有記住。` : `沒有舞步 ${k}。`); return; }
     if (!(beat0 >= 0) || beat0 >= this.song.beats) { if (beat0 < 0) this.warns.add('拍子要從第 1 拍開始。'); return; }
     if (this.cues.length < MAX_CUES) this.cues.push({ t: Math.round(beat0 * RULES.TPB * 100) / 100, p: k - 1 });
@@ -34,7 +37,14 @@ class DanceBrain extends Brain {
       case 'control_wait': this.tick(); this.wait(toNum(ev('DURATION')) * this.song.bpm / 60); return; // 秒換成拍
       case 'dance_feet': {
         this.tick(); const f = FEET[String((n.f && n.f.KIND) ?? ev('KIND'))];
+        if (!this.opts.feet) { this.warns.add('過第 2 關才能用「腳步換成」。'); return; }
         if (f && this.beat < this.song.beats) this.feet.push({ t: Math.round(this.beat * RULES.TPB * 100) / 100, f });
+        return;
+      }
+      case 'dance_fx': {
+        this.tick(); const k = FX[String((n.f && n.f.KIND) ?? ev('KIND'))];
+        if (!this.opts.fx) { this.warns.add('過第 3 關才能用「特效」。'); return; }
+        if (k && this.beat < this.song.beats && this.fx.length < 200) this.fx.push({ t: Math.round(this.beat * RULES.TPB * 100) / 100, k });
         return;
       }
       case 'event_broadcast': case 'event_broadcastandwait': {
@@ -69,17 +79,21 @@ class DanceBrain extends Brain {
 }
 
 // project：Scratch 作品（字串或物件）；slots：舞步格（PoseV1 或 null 的陣列）；song：{ bpm, beats }
-// 回傳 { dance, error, warns, steps, concepts, hats }。error 有值時 dance 是 null。
-export function runProject(project, slots, song) {
+// opts：解鎖了哪些東西 { feet, fx, cap }（cap = 能用到舞步幾），沒給就全部打開
+// 回傳 { dance, error, warns, steps, concepts, hats, ir, look, slotOf }。error 有值時 dance 是 null。
+// 「機甲外觀」積木（mechlook_*）和 Scratch 機甲研究所的上色積木（mech_set*）完全一樣，改名後交給 engine.js 的 paint() 處理。
+export function runProject(project, slots, song, opts = ALL_OPEN) {
   let ir;
   try {
-    const text = (typeof project === 'string' ? project : JSON.stringify(project)).replaceAll('"dance_whenMusic"', '"event_whenflagclicked"');
+    const text = (typeof project === 'string' ? project : JSON.stringify(project)).replaceAll('"dance_whenMusic"', '"event_whenflagclicked"').replaceAll('"mechlook_', '"mech_');
     ir = compileProject(text);
   } catch (e) { return { dance: null, error: '程式讀不出來，請重新整理網頁再試一次。', warns: [], steps: 0 }; }
   const hats = (ir.start || []).length, concepts = ir.stats && ir.stats.concepts;
-  if (!hats) return { dance: null, error: '要先放一個「當音樂開始」積木，機甲才知道從哪裡開始跳。', warns: [], steps: 0, hats, concepts };
+  let look = null;
+  if ((ir.paint || []).length) { try { const r = new Brain(ir, 1).paint(); if (r && r.look && Object.keys(r.look).length) look = r.look; } catch { /* 上色失敗就用預設外觀 */ } }
+  if (!hats) return { dance: null, error: '要先放一個「當音樂開始」積木，機甲才知道從哪裡開始跳。', warns: [], steps: 0, hats, concepts, ir, look };
   const b = new DanceBrain(ir, 1);
-  Object.assign(b, { song, slots, cues: [], feet: [], warns: new Set(), mem: {}, lmem: {}, steps: 0, halt: false, ctx: null });
+  Object.assign(b, { song, slots, opts: { ...ALL_OPEN, ...opts }, cues: [], feet: [], fx: [], warns: new Set(), mem: {}, lmem: {}, steps: 0, halt: false, ctx: null });
   for (const [id, v] of Object.entries(ir.vars || {})) b.mem[id] = v.init;
   for (const [id, v] of Object.entries(ir.lists || {})) b.lmem[id] = v.init.slice();
   let timeout = false, error = null;
@@ -92,13 +106,15 @@ export function runProject(project, slots, song) {
     }
     if (b.halt) break;
   }
-  if (error) return { dance: null, error, warns: [...b.warns], steps: b.steps, hats, concepts };
+  if (error) return { dance: null, error, warns: [...b.warns], steps: b.steps, hats, concepts, ir, look };
   if (timeout) b.warns.add('程式停不下來，被強制停止。「重複無限次」裡面要有「等待」積木。');
   // 沒用到的空格子拿掉，舞步重新編號（存檔與評分用的 poses 不能有空位）
   const map = new Map(), poses = [];
   slots.forEach((p, i) => { if (p) { map.set(i, poses.length); poses.push(p); } });
   const cues = b.cues.map(c => ({ t: c.t, p: map.get(c.p) })).sort((x, y) => x.t - y.t);
-  const dance = { v: 1, bpm: song.bpm, beats: song.beats, poses, cues, feet: b.feet.sort((x, y) => x.t - y.t) };
+  const dance = { v: 1, bpm: song.bpm, beats: song.beats, poses, cues, feet: b.feet.sort((x, y) => x.t - y.t), fx: b.fx.sort((x, y) => x.t - y.t) };
+  if (song.id) dance.song = song.id;
+  if (look) dance.look = look;
   if (timeout) dance.timeout = true;
-  return { dance, error: null, warns: [...b.warns], steps: b.steps, hats, concepts, slotOf: [...map.keys()] };
+  return { dance, error: null, warns: [...b.warns], steps: b.steps, hats, concepts, ir, look, slotOf: [...map.keys()] };
 }
