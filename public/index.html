@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>機甲街舞大賽</title>
+<meta name="claude:search" content="機甲街舞大賽：國小高年級的程式編舞平台。學生對著視訊鏡頭擺姿勢，機甲像照鏡子一樣學起來，最多記住八個舞步；再用 Scratch 的舞蹈積木（擺出舞步、等待幾拍、在第幾拍擺好、腳步）配上重複、函式、變數把舞步排進音樂的拍子。按試跳，3D 機甲跟著音樂跳，系統算出節拍準度、舞步豐富度、編排結構、穩定完成四項分數，並標出每個舞步準不準。深色科幻舞台與原創機甲模型。">
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#07090d;--panel:#0e131b;--line:#2a3646;--ink:#e8eef6;--mute:#8a9bb0;--cy:#52f6ff;--or:#ffb020;--red:#ff4d6d;--ok:#4dff9a;--hud:"Chakra Petch","Noto Sans TC",sans-serif}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.5 "Noto Sans TC",system-ui,sans-serif}
+button,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--cy);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+#app{display:grid;height:100dvh;grid-template-columns:1fr 380px;grid-template-rows:56px 1fr;grid-template-areas:"top top" "pane side"}
+header{grid-area:top;display:flex;align-items:center;gap:10px;padding:0 14px;border-bottom:1px solid var(--line);background:var(--panel)}
+header h1{font:700 18px var(--hud);letter-spacing:.08em;margin:0 8px 0 0;color:var(--cy);white-space:nowrap}
+.tab{min-height:40px;padding:0 18px;border:1px solid var(--line);background:#0008;font:700 15px var(--hud);white-space:nowrap}
+.tab[aria-selected="true"]{border-color:var(--cy);background:#52f6ff1f;color:var(--cy)}
+header .sp{flex:1}
+header select{min-height:40px;background:#000b;border:1px solid var(--line);padding:0 8px;font-size:14px}
+header label{font-size:13px;color:var(--mute);white-space:nowrap}
+.btn{min-height:44px;padding:0 18px;border:1px solid var(--cy);background:#52f6ff14;font:700 15px var(--hud);letter-spacing:.04em;clip-path:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px);white-space:nowrap}
+.btn:hover{background:#52f6ff33}.btn.hot{background:var(--or);border-color:var(--or);color:#111}.btn.ghost{border-color:var(--line);background:#0008;font-weight:500}
+.btn:disabled{opacity:.35;cursor:not-allowed}
+#pane{grid-area:pane;position:relative;overflow:hidden}
+#teach{position:absolute;inset:0;overflow:auto;padding:16px;display:grid;grid-template-columns:minmax(260px,520px) minmax(300px,1fr);gap:16px;align-content:start}
+#code{position:absolute;inset:0;background:#0b0f16}
+#teach[hidden],#code[hidden]{display:none}
+.hd{font:700 12px var(--hud);letter-spacing:.08em;color:var(--cy);margin-bottom:6px}
+#camBox{position:relative;aspect-ratio:4/3;background:#000;border:1px solid var(--line);overflow:hidden}
+#camBox video,#camBox canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+#camMsg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:14px;gap:10px;align-content:center;background:#07090dd9}
+#camMsg p{margin:0;color:var(--mute);font-size:14px}
+#count{position:absolute;inset:0;display:none;place-items:center;font:700 96px var(--hud);color:#fff;text-shadow:0 0 24px var(--cy);pointer-events:none}
+#count.on{display:grid}
+#hint{color:var(--mute);font-size:14px;min-height:22px;margin-top:8px}
+#hint.warn{color:var(--or)}
+#slots{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.slot{border:1px solid var(--line);border-top:3px solid var(--c);background:var(--panel);padding:6px;display:flex;flex-direction:column;gap:6px}
+.slot b{font:700 13px var(--hud)}
+.slot .fig{padding:0;border:0;background:#07090d;display:block}
+.slot canvas{width:100%;aspect-ratio:1;display:block}
+.slot .btn{min-height:38px;padding:0 4px;font-size:14px}
+#edSlot{position:absolute;inset:0}
+#scratchHost{width:100%;height:100%}
+#edWait{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);font:600 15px var(--hud);background:#0b0f16;z-index:2;text-align:center;padding:20px}
+/* 只留下程式區：隱藏舞台、角色、造型、音效、擴充按鈕 */
+#edSlot [class*="gui_stage-and-target-wrapper"],#edSlot [class*="gui_tab-list"],#edSlot [class*="extension-button"],#edSlot [class*="watermark_sprite-image"],#edSlot [class*="menu-bar_menu-bar"]{display:none!important}
+#edSlot [class*="gui_tabs"],#edSlot [class*="gui_tab-panel"]{padding-top:0!important}
+#edSlot [class*="gui_body-wrapper"]{height:100%!important}
+#side{grid-area:side;border-left:1px solid var(--line);display:flex;flex-direction:column;overflow:auto;background:#0a0e14}
+#stage{position:relative;flex:0 0 42%;min-height:240px;overflow:hidden}
+#stage canvas{display:block;width:100%;height:100%}
+#loading{position:absolute;inset:0;display:grid;place-items:center;font:600 15px var(--hud);color:var(--mute)}
+#beatLamp{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);display:flex;gap:8px}
+#beatLamp s{width:12px;height:12px;border:1px solid var(--line);background:var(--panel);text-decoration:none}
+#beatLamp s.on{background:var(--cy);box-shadow:0 0 12px var(--cy)}
+#ctl{display:flex;gap:8px;padding:10px 12px 6px}
+#ctl .btn{flex:1}
+#msg{margin:0 12px;font-size:13px;color:var(--or)}
+#msg:empty{display:none}
+#msg div{padding:2px 0}
+#timeline{display:grid;grid-template-columns:repeat(16,1fr);gap:2px;padding:8px 12px}
+.tc{height:30px;border:1px solid var(--line);background:var(--panel);display:flex;align-items:center;justify-content:center;gap:1px;font:700 12px var(--hud);position:relative;overflow:hidden}
+.tc:nth-child(4n+1){border-left-color:#52708f}
+.tc span{color:var(--c)}
+.tc.ok{border-bottom:3px solid var(--ok)}.tc.late{border-bottom:3px solid var(--or)}.tc.miss{border-bottom:3px solid var(--red)}
+.tc.now{box-shadow:0 0 0 2px #fff inset}
+#legend{display:none;gap:12px;padding:0 12px 4px;font-size:12px;color:var(--mute)}
+#legend.on{display:flex}
+#legend i{display:inline-block;width:14px;height:4px;margin-right:4px;vertical-align:middle}
+#score{display:none;padding:4px 12px 14px;gap:6px;flex-direction:column}
+#score.on{display:flex}
+.sc{border:1px solid var(--line);background:var(--panel);padding:6px 10px;display:grid;grid-template-columns:1fr auto;column-gap:8px;align-items:baseline}
+.sc span{font-size:13px;font-weight:700}
+.sc b{font:700 18px var(--hud)}.sc b small{font-size:12px;color:var(--mute);font-weight:500}
+.sc p{grid-column:1/-1;margin:0;font-size:12px;color:var(--mute)}
+.sc.total{border-color:var(--or)}.sc.total b{color:var(--or);font-size:22px}
+@media (max-width:900px){
+  #app{grid-template-columns:1fr;grid-template-rows:auto minmax(70dvh,auto) auto;grid-template-areas:"top" "pane" "side";height:auto;min-height:100dvh}
+  header{flex-wrap:wrap;padding:8px 12px}
+  #teach{position:static;grid-template-columns:1fr}
+  #code{position:relative;height:70dvh}
+  #side{border-left:0;border-top:1px solid var(--line)}
+  #stage{flex-basis:auto;height:52dvh}
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>機甲街舞大賽</h1>
+    <button class="tab" id="tabTeach" aria-selected="true">教舞步</button>
+    <button class="tab" id="tabCode" aria-selected="false">編舞</button>
+    <span class="sp"></span>
+    <label for="songSel">歌曲</label>
+    <select id="songSel"><option value="practice">練習曲　16 拍</option><option value="contest">比賽曲　32 拍</option></select>
+  </header>
+
+  <main id="pane">
+    <section id="teach">
+      <div>
+        <div class="hd">站到鏡頭前　機甲會像照鏡子一樣跟著你動</div>
+        <div id="camBox">
+          <video id="video" playsinline muted></video><canvas id="overlay"></canvas>
+          <div id="camMsg"><button class="btn hot" id="camOn">打開鏡頭</button><button class="btn ghost" id="demo">沒有鏡頭，用示範舞步</button></div>
+          <div id="count"></div>
+        </div>
+        <div id="hint">按「記住」後有 3 秒可以擺好姿勢。</div>
+      </div>
+      <div>
+        <div class="hd">我的舞步　最多 8 個</div>
+        <div id="slots"></div>
+      </div>
+    </section>
+    <section id="code" hidden><div id="edWait">編輯器準備中</div><div id="edSlot"></div></section>
+  </main>
+
+  <aside id="side">
+    <div id="stage"><div id="loading">機甲準備中</div><div id="beatLamp"><s></s><s></s><s></s><s></s></div></div>
+    <div id="ctl"><button class="btn hot" id="play">試跳</button><button class="btn ghost" id="stop" disabled>停止</button></div>
+    <div id="msg"></div>
+    <div id="timeline"></div>
+    <div id="legend"><span><i style="background:var(--ok)"></i>準</span><span><i style="background:var(--or)"></i>慢了</span><span><i style="background:var(--red)"></i>沒跳到</span></div>
+    <div id="score"></div>
+  </aside>
+</div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script type="module" src="/js/dance.js"></script>
+</body>
+</html>

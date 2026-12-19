@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# 把姿勢辨識（MediaPipe）的程式與模型放進自己的網站：public/vendor/mediapipe。
+# 學校網路可能擋外部網址，所以不在學生的瀏覽器裡向外部下載。這個資料夾不進 git，每次建置時重新抓。
+# 抓不到不會讓建置失敗：網頁找不到這些檔案時會改用外部網址。
+set -uo pipefail
+VER="0.10.14"
+MODEL_URL="https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+OUT="$ROOT/public/vendor/mediapipe"
+if [ -f "$OUT/vision_bundle.mjs" ] && [ -f "$OUT/pose_landmarker_lite.task" ] && [ "${FORCE:-0}" != "1" ]; then echo "mediapipe already fetched, skipping"; exit 0; fi
+TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+(
+  set -e
+  cd "$TMP"
+  npm pack "@mediapipe/tasks-vision@$VER" --silent >/dev/null
+  tar -xzf mediapipe-tasks-vision-*.tgz
+  curl -fsSL --retry 3 -o pose_landmarker_lite.task "$MODEL_URL"
+  [ "$(wc -c < pose_landmarker_lite.task)" -gt 1000000 ]
+  rm -rf "$OUT"; mkdir -p "$OUT/wasm"
+  cp package/vision_bundle.mjs "$OUT/"
+  cp package/wasm/vision_wasm_internal.js package/wasm/vision_wasm_internal.wasm package/wasm/vision_wasm_nosimd_internal.js package/wasm/vision_wasm_nosimd_internal.wasm "$OUT/wasm/"
+  cp pose_landmarker_lite.task "$OUT/"
+) && echo "mediapipe fetched: $(du -sh "$OUT" | cut -f1)" || { echo "mediapipe fetch failed; the page will fall back to the CDN"; rm -rf "$OUT"; }
+exit 0

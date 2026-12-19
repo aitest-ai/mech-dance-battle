@@ -1,0 +1,10 @@
+{
+  "name": "mech-dance-battle",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/dev.mjs 8630",
+    "test": "node tests/dance.test.mjs"
+  },
+  "engines": { "node": ">=20" }
+}
