@@ -73,7 +73,7 @@
 public/
   index.html        學生端畫面
   js/dance.js       3D 舞台、鏡頭、MediaPipe、合成音樂、試跳、畫面（只有這個檔案碰 DOM）
-  js/pose.js        PoseV1：關鍵點 → 六個角度、姿勢差異、內插（純函式，Node 也能跑）
+  js/pose.js        PoseV2：3D 關鍵點 → 手臂方向、不穿過身體、姿勢差異、內插（純函式，Node 也能跑）
   js/score.js       舞蹈引擎 simulate() 與自動評分 scoreDance()、所有數值 RULES（純函式）
   js/compile.js     直譯器：Scratch 作品 → DanceV1（純函式）
   js/editor.js      內嵌 Scratch 編輯器、「舞蹈」擴充積木、工具箱過濾
@@ -317,7 +317,7 @@ docs/SPEC.md              這份文件
 
 ### 7.4 指定動作回合（決賽用）（M4）
 
-- 系統出 3 個指定姿勢（PoseV1），學生要把它們編進舞裡。
+- 系統出 3 個指定姿勢（PoseV2），學生要把它們編進舞裡。
 - 每個指定姿勢取整支舞裡最像的那一拍：`相似度 = max(0, 1 − D/90)`，三個平均後乘 20，加到這一回合的分數。
 
 ---
@@ -340,7 +340,7 @@ docs/SPEC.md              這份文件
 建議和機甲研究所一樣用 Cloudflare Worker ＋ D1，但開**新的** Worker 和資料庫，不共用。帳號做法照機甲研究所：系統管理員開老師帳號，老師在後台開學生的帳號密碼。
 
 ```sql
-CREATE TABLE dance_poses  (user_id INTEGER PRIMARY KEY, poses TEXT NOT NULL, updated_at INTEGER);            -- 舞步庫：8 格 PoseV1 或 null 的 JSON
+CREATE TABLE dance_poses  (user_id INTEGER PRIMARY KEY, poses TEXT NOT NULL, updated_at INTEGER);            -- 舞步庫：8 格 PoseV2 或 null 的 JSON
 CREATE TABLE dance_entries(id INTEGER PRIMARY KEY, user_id INTEGER, version INTEGER, title TEXT, song TEXT,
                            project TEXT, dance TEXT, score TEXT, concepts TEXT, created_at INTEGER);          -- 每次上傳一列：Scratch 專案、DanceV1、系統分數、概念統計
 CREATE TABLE dance_events (id INTEGER PRIMARY KEY, teacher_id INTEGER, name TEXT, song TEXT, stage TEXT,
