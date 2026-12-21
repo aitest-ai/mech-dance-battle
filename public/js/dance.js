@@ -2,7 +2,7 @@
 // 規格與接手說明見 docs/SPEC.md。這個檔案是唯一碰 DOM 的地方；pose.js、score.js、compile.js、levels.js、songs.js 都是純函式或純資料。
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { loadTemplate, makeMech } from './rig.js';
+import { loadTemplate, makeMech, SLOTS } from './rig.js';
 import { REST, fromLandmarks, smoothPose, poseDistance, clampPose } from './pose.js';
 import { RULES, scoreDance, poseAt } from './score.js';
 import { runProject } from './compile.js';
@@ -192,14 +192,33 @@ let TPL = null, mech = null;
 function buildMech(look) {
   if (mech) mech.dispose();
   mech = makeMech(TPL, look || 'hero');
+  SLOTS.forEach(s => mech.setInstalled(s, 1)); // 一定要呼叫：天線拿掉、背翼收起這類設定，要在這一步才會真的藏起來
   mech.J.rifle.visible = false; mech.J.shield.visible = false; // 跳舞不拿武器
+  tuneFinish(look && look.finish);
   scene.add(mech.root);
   $('mechName').textContent = (look && look.name) || '';
 }
+// 塗裝質感：rig.js 給的三種差別在舞台燈光下太小，這裡把差距拉大（只改這一台機甲自己的材質）
+function tuneFinish(fin) {
+  const seen = new Set();
+  mech.root.traverse(o => {
+    const m = o.isMesh && o.material; if (!m || seen.has(m) || !m.isMeshPhysicalMaterial) return; seen.add(m); // 只有主裝甲和配色是這種材質
+    if (fin === '金屬') Object.assign(m, { metalness: 0.92, roughness: 0.22, clearcoat: 0.6, clearcoatRoughness: 0.15, envMapIntensity: 2.6 });
+    else if (fin === '霧面') Object.assign(m, { metalness: 0, roughness: 0.95, clearcoat: 0, envMapIntensity: 0.35 });
+    else if (fin === '亮面') Object.assign(m, { metalness: 0.05, roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1.7 });
+    m.needsUpdate = true;
+  });
+}
 function syncLook() {
   const look = S.compiled && S.compiled.look, k = JSON.stringify(look || null);
-  if (TPL && k !== S.lookKey) { S.lookKey = k; buildMech(look); }
+  if (TPL && k !== S.lookKey) { const first = !S.lookKey || S.lookKey === '__'; S.lookKey = k; buildMech(look); if (!first && !S.playing) S.spin = performance.now(); } // 換了外觀就轉一圈給學生看
 }
+// 用滑鼠或手指拖著轉機甲（沒在跳舞的時候）；放開後慢慢轉回正面
+const view = { yaw: 0, drag: null, hold: 0 };
+stage.addEventListener('pointerdown', e => { if (S.playing) return; view.drag = { x: e.clientX, yaw: view.yaw }; stage.setPointerCapture(e.pointerId); S.spin = 0; });
+stage.addEventListener('pointermove', e => { if (view.drag) view.yaw = view.drag.yaw + (e.clientX - view.drag.x) * 0.012; });
+const endDrag = () => { if (view.drag) { view.drag = null; view.hold = performance.now() + 1500; } };
+stage.addEventListener('pointerup', endDrag); stage.addEventListener('pointercancel', endDrag);
 const LEG = { L1: 0.469, L2: 0.508, H: 0.96 }; // 大腿、小腿長度與髖到腳踝的高度（從模型量的）
 // 腿用兩節骨頭反算：骨盆下降 dip、某一隻腳抬高 lift 時，另一隻腳的腳底還是貼在地上
 function legAngles(h) { const H = Math.max(0.55, Math.min(LEG.L1 + LEG.L2 - 0.002, h)); return [Math.acos((LEG.L1 ** 2 + H * H - LEG.L2 ** 2) / (2 * LEG.L1 * H)), Math.acos((LEG.L2 ** 2 + H * H - LEG.L1 ** 2) / (2 * LEG.L2 * H))]; }
@@ -467,6 +486,12 @@ function frame(now) {
   const k = snap ? 1 : 1 - Math.exp(-dt * 12);
   S.shown = smoothPose(S.shown, target, k);
   mech.update(dt); applyPose(S.shown, legs);
+  // 轉身：換外觀時轉一圈；拖著轉；跳舞時一律面向前方
+  let yaw = view.yaw;
+  if (S.playing) { view.yaw = 0; yaw = 0; S.spin = 0; }
+  else if (S.spin) { const k = (now - S.spin) / 2600; if (k >= 1) S.spin = 0; else yaw = view.yaw + Math.PI * 2 * (k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2); }
+  else if (!view.drag && now > view.hold) { view.yaw = view.yaw % (Math.PI * 2); if (view.yaw > Math.PI) view.yaw -= Math.PI * 2; if (view.yaw < -Math.PI) view.yaw += Math.PI * 2; view.yaw *= Math.exp(-dt * 3); yaw = view.yaw; }
+  mech.root.rotation.y = yaw;
   // 舞台燈光跟著拍子
   const playing = !!S.playing;
   ringM.opacity = 0.25 + pulse * 0.6; ring.scale.setScalar(1 + pulse * 0.08);
@@ -488,4 +513,4 @@ function frame(now) {
 })();
 
 // 給自動測試與接手的人用
-window.__dance = { S, ED, setSlot, useDemo, play, setTab, compileNow, scoreDance, fireFx, peek: p => { S.peek = { pose: clampPose(p), until: Infinity }; }, get passed() { return passed; } };
+window.__dance = { S, ED, view, buildMech: l => { S.lookKey = JSON.stringify(l); buildMech(l); }, setSlot, useDemo, play, setTab, compileNow, scoreDance, fireFx, peek: p => { S.peek = { pose: clampPose(p), until: Infinity }; }, get passed() { return passed; } };
