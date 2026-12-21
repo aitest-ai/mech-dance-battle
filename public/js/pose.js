@@ -1,80 +1,157 @@
-// 姿勢資料（PoseV1）：鏡頭的人體關鍵點 → 六個角度。純函式，瀏覽器與 Node 共用。
-// 規格見 docs/dance/SPEC.md 第 4 節。角度單位一律是「度」，存檔時取整數。
+// 姿勢資料（PoseV2）：鏡頭的人體 3D 關鍵點 → 兩隻手臂的方向 + 上身傾斜 + 歪頭。純函式，瀏覽器與 Node 共用。
+// 規格見 docs/SPEC.md 第 4 節。
 //
-//   lu / ru  上臂抬起角度：0 = 垂在身體旁，90 = 向外平舉，180 = 舉到頭頂，負數 = 往身體內側交叉
-//   lf / rf  前臂相對上臂的彎曲：0 = 伸直，正數 = 往「抬起的方向」彎（例如平舉再把手往上彎是 +90）
-//   lean     上半身左右傾斜，正數 = 往學生自己的左手邊
-//   head     頭左右歪（相對於上半身），正數 = 往學生自己的左手邊
+//   la / ra   左、右上臂的方向（從肩膀指向手肘），單位向量 [x, y, z]
+//   lb / rb   左、右前臂的方向（從手肘指向手腕），單位向量 [x, y, z]
+//   lean      上半身左右傾斜（度），正數 = 往學生自己的左手邊
+//   head      頭相對上半身左右歪（度），正數 = 往學生自己的左手邊
 //
-// l / r 指的是「學生自己」的左手、右手。機甲面對學生，像照鏡子：學生舉左手，畫面左邊那隻機甲手臂跟著舉。
-// 機甲模型裡，畫面左邊的手臂關節叫 shL / elL（見 js/rig.js），所以 l → shL、r → shR，直接對應。
+// 座標是「機甲的身體」：x = 畫面右邊，y = 上，z = 往前（朝向看機甲的人）。
+// l / r 指的是「學生自己」的左手、右手。機甲面對學生，像照鏡子：學生舉左手，畫面左邊那隻機甲手臂（shL）跟著舉。
+// 所以學生左手往外伸 = 機甲的 la 指向 x 負的方向。
+//
+// 舊的 PoseV1（lu、lf、ru、rf 六個角度）還是讀得進來：normPose() 會自動換算。
 
-export const POSE_KEYS = ['lu', 'lf', 'ru', 'rf', 'lean', 'head'];
-export const REST = Object.freeze({ lu: 12, lf: 8, ru: 12, rf: 8, lean: 0, head: 0 });
-export const LIMITS = Object.freeze({ lu: [-40, 200], ru: [-40, 200], lf: [-150, 150], rf: [-150, 150], lean: [-30, 30], head: [-30, 30] });
+export const POSE_KEYS = ['la', 'lb', 'ra', 'rb', 'lean', 'head'];
+const ARMS = ['la', 'lb', 'ra', 'rb'];
+export const LIMITS = Object.freeze({ lean: [-30, 30], head: [-30, 30] });
+const REST_RAW = { la: [-0.2, -0.98, 0.03], lb: [-0.16, -0.93, 0.33], ra: [0.2, -0.98, 0.03], rb: [0.16, -0.93, 0.33], lean: 0, head: 0 };
 
 // 姿勢差異的權重：上臂最重要；傾斜與歪頭的角度範圍小，所以放大後再算
-export const DIST_W = Object.freeze({ lu: 1, ru: 1, lf: 0.7, rf: 0.7, lean: 1.5, head: 0.9 });
-const W_SUM = 3.4; // 只算手臂四項的權重和，讓「兩手都差 X 度」剛好等於 X
+export const DIST_W = Object.freeze({ la: 1, ra: 1, lb: 0.7, rb: 0.7, lean: 1.5, head: 0.9 });
+const W_SUM = 3.4;
 
-export const wrap = d => { d = ((d + 180) % 360 + 360) % 360 - 180; return d === -180 ? 180 : d; };
-const clamp = (v, [a, b]) => Math.max(a, Math.min(b, v));
 const deg = r => r * 180 / Math.PI;
+const rad = d => d * Math.PI / 180;
+const clamp = (v, [a, b]) => Math.max(a, Math.min(b, v));
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const mul = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const len = a => Math.hypot(a[0], a[1], a[2]);
+const unit = (a, fb = [0, -1, 0]) => { const n = len(a); return n > 1e-6 ? mul(a, 1 / n) : fb.slice(); };
+export const angleBetween = (a, b) => deg(Math.acos(Math.max(-1, Math.min(1, dot(unit(a), unit(b))))));
+const r3 = a => a.map(v => Math.round(v * 1000) / 1000);
 
-export function clampPose(p) {
-  const o = {}; for (const k of POSE_KEYS) o[k] = Math.round(clamp(+p[k] || 0, LIMITS[k])); return o;
+/* ---------------- 機甲的身體：手臂不能穿過胸口和頭 ---------------- */
+// 數字從機甲模型量的（以肩膀高度為 y = 0）：肩關節在 x = ±0.35，上臂 0.31、前臂 0.32
+export const BODY = Object.freeze({
+  sh: 0.35, L1: 0.31, L2: 0.32,
+  boxes: [
+    { x: [-0.27, 0.27], y: [-0.62, 0.1], z: [-0.2, 0.24] },   // 胸口和肚子
+    { x: [-0.13, 0.13], y: [0.05, 0.36], z: [-0.13, 0.18] },  // 頭
+  ],
+  margin: 0.06,
+});
+const inside = p => BODY.boxes.find(b => p[0] > b.x[0] - BODY.margin && p[0] < b.x[1] + BODY.margin && p[1] > b.y[0] - BODY.margin && p[1] < b.y[1] + BODY.margin && p[2] > b.z[0] - BODY.margin && p[2] < b.z[1] + BODY.margin);
+// 某隻手臂碰到身體：把手肘、手腕往前推（原本在身體後面的就往後推），直到不穿過為止
+function clearArm(side, a, b) {
+  const S = [side * BODY.sh, 0, 0];
+  for (let k = 0; k < 14; k++) {
+    const E = add(S, mul(a, BODY.L1)), H = add(E, mul(b, BODY.L2));
+    const pts = [add(S, mul(a, BODY.L1 * 0.6)), E, add(E, mul(b, BODY.L2 * 0.5)), H];
+    const hit = pts.findIndex(p => inside(p)); if (hit < 0) break;
+    const back = pts[hit][2] < -0.04 && (a[2] < -0.1 || b[2] < -0.1), dz = back ? -0.18 : 0.18;
+    if (hit <= 1) a = unit([a[0], a[1], a[2] + dz]);
+    b = unit([b[0], b[1], b[2] + dz]);
+  }
+  return [a, b];
+}
+export function fixBody(p) {
+  const o = { ...p };
+  [o.la, o.lb] = clearArm(-1, o.la, o.lb);
+  [o.ra, o.rb] = clearArm(1, o.ra, o.rb);
+  return o;
 }
 
-// 兩個姿勢差多少（度）。0 = 一樣；兩隻上臂都差 90 度 ≈ 53。
+/* ---------------- 正規化、差異、內插 ---------------- */
+const fromAngles = (side, up, bend) => [[side * Math.sin(rad(up)), -Math.cos(rad(up)), 0], [side * Math.sin(rad(up + bend)), -Math.cos(rad(up + bend)), 0]];
+// 任何格式（PoseV2、舊的 PoseV1、缺欄位）→ 乾淨的 PoseV2：單位向量、取三位小數、不穿過身體
+export function normPose(p) {
+  p = p || {};
+  const o = {};
+  if (!Array.isArray(p.la) && ('lu' in p || 'ru' in p)) { // 舊格式
+    [o.la, o.lb] = fromAngles(-1, +p.lu || 0, +p.lf || 0);
+    [o.ra, o.rb] = fromAngles(1, +p.ru || 0, +p.rf || 0);
+  } else for (const k of ARMS) o[k] = unit(Array.isArray(p[k]) && p[k].length === 3 ? p[k].map(Number) : REST_RAW[k]);
+  o.lean = Math.round(clamp(+p.lean || 0, LIMITS.lean)); o.head = Math.round(clamp(+p.head || 0, LIMITS.head));
+  const f = fixBody(o); for (const k of ARMS) f[k] = r3(f[k]);
+  return f;
+}
+export const clampPose = normPose;
+export const REST = Object.freeze(normPose(REST_RAW)); // 預備姿勢：手自然垂下、手肘微彎
+
+// 兩個姿勢差多少（度）。0 = 一樣；兩隻手臂整隻轉 90 度 = 90。
 export function poseDistance(a, b) {
-  let s = 0; for (const k of POSE_KEYS) s += DIST_W[k] * Math.abs(a[k] - b[k]); return s / W_SUM;
+  let s = 0; for (const k of ARMS) s += DIST_W[k] * angleBetween(a[k], b[k]);
+  s += DIST_W.lean * Math.abs(a.lean - b.lean) + DIST_W.head * Math.abs(a.head - b.head);
+  return s / W_SUM;
 }
 // 相似度 0～1（指定動作回合用）
-export const poseSimilarity = (a, b) => Math.max(0, 1 - poseDistance(a, b) / 90);
+export const poseSimilarity = (a, b) => Math.max(0, 1 - poseDistance(a, b) / 120);
 
 // 從一個姿勢換到另一個姿勢，轉最多的那個關節要轉幾度（決定機甲需要多少時間）
+// 肩膀轉的角度 = 上臂方向變多少；手肘 = 彎曲角度變多少；前臂整體方向的變化打六折（肩膀扭轉和手肘可以同時動）
 export function maxJointDelta(a, b) {
-  let m = 0; for (const k of POSE_KEYS) m = Math.max(m, Math.abs(a[k] - b[k]) * (k === 'lean' || k === 'head' ? 2 : 1)); return m;
+  let m = 0;
+  for (const s of ['l', 'r']) {
+    const ua = a[s + 'a'], fa = a[s + 'b'], ub = b[s + 'a'], fb = b[s + 'b'];
+    m = Math.max(m, angleBetween(ua, ub), Math.abs(angleBetween(ua, fa) - angleBetween(ub, fb)), 0.6 * angleBetween(fa, fb));
+  }
+  return Math.max(m, 2 * Math.abs(a.lean - b.lean), 2 * Math.abs(a.head - b.head));
 }
 
+// 方向用球面內插（不會變短），角度用直線內插
+function slerp(a, b, t) {
+  const d = Math.max(-1, Math.min(1, dot(a, b))), w = Math.acos(d);
+  if (w < 1e-4) return a.slice();
+  if (Math.PI - w < 1e-3) return unit(add(mul(a, 1 - t), mul(b, t)), a); // 剛好相反：直線內插再補一點往前
+  const s = Math.sin(w), k1 = Math.sin((1 - t) * w) / s, k2 = Math.sin(t * w) / s;
+  return add(mul(a, k1), mul(b, k2));
+}
 export function lerpPose(a, b, t) {
-  const o = {}; for (const k of POSE_KEYS) o[k] = a[k] + (b[k] - a[k]) * t; return o;
+  const o = {}; for (const k of ARMS) o[k] = slerp(a[k], b[k], t);
+  o.lean = a.lean + (b.lean - a.lean) * t; o.head = a.head + (b.head - a.head) * t; return o;
 }
+export const smoothPose = (prev, next, k = 0.4) => lerpPose(prev, next, k);
 
-// MediaPipe Pose 的 33 個關鍵點（影像座標 0～1，沒有左右翻轉）→ 姿勢。
+/* ---------------- 鏡頭 → 姿勢 ---------------- */
+// lm：MediaPipe 的 33 個影像關鍵點（0～1，沒有左右翻轉）；wl：同一幀的 3D 世界關鍵點（公尺，y 朝下，z 越小越靠近鏡頭）。
+// 有 wl 就用 3D（分得出手在身體前面還是後面）；沒有就只用畫面上的位置。
 // aspect = 影像寬 / 高。回傳 { pose, ok }；ok.l / ok.r 表示左手、右手這一幀看不看得清楚。
 const VIS = 0.5;
-export function fromLandmarks(lm, aspect = 4 / 3, prev = REST) {
-  const P = i => ({ x: lm[i].x * aspect, y: lm[i].y, v: lm[i].visibility ?? 1 });
-  const sub = (a, b) => ({ x: a.x - b.x, y: a.y - b.y });
-  const dot = (a, b) => a.x * b.x + a.y * b.y;
-  const norm = a => { const n = Math.hypot(a.x, a.y) || 1; return { x: a.x / n, y: a.y / n }; };
-  const SL = P(11), SR = P(12); // 學生的左肩、右肩
-  const out = { ...prev }, ok = { body: SL.v > VIS && SR.v > VIS, l: false, r: false };
-  if (!ok.body) return { pose: clampPose(out), ok };
-  const s = sub(SL, SR);                       // 肩線：學生右肩 → 左肩（畫面上通常是由左往右）
-  let d = norm({ x: -s.y, y: s.x });           // 身體的「下」：垂直於肩線
-  if (d.y < 0) d = { x: -d.x, y: -d.y };
-  out.lean = deg(Math.atan2(s.y, Math.abs(s.x) || 1e-6));
-  const EL = P(7), ER = P(8);
-  if (EL.v > VIS && ER.v > VIS) { const e = sub(EL, ER); out.head = deg(Math.atan2(e.y, Math.abs(e.x) || 1e-6)) - out.lean; }
-  const arm = (sh, el, wr, side) => {          // side：這隻手「向外」是肩線的哪一邊（+1 / -1）
-    if (sh.v <= VIS || el.v <= VIS) return null;
-    const o = norm({ x: s.x * side, y: s.y * side });
-    const u = sub(el, sh); let up = deg(Math.atan2(dot(u, o), dot(u, d)));
-    if (up < -90) up += 360;             // 舉過頭頂再往內：當成 180 度以上，不要跳到負數
-    let bend = 0;
-    if (wr.v > VIS) { const f = sub(wr, el); bend = wrap(deg(Math.atan2(dot(f, o), dot(f, d))) - up); }
-    return [up, bend];
+export function fromLandmarks(lm, aspect = 4 / 3, prev = REST, wl = null) {
+  const vis = i => (lm[i].visibility ?? 1);
+  const P = wl ? (i => [wl[i].x, wl[i].y, wl[i].z]) : (i => [lm[i].x * aspect, lm[i].y, 0]);
+  const out = { ...prev }, ok = { body: vis(11) > VIS && vis(12) > VIS, l: false, r: false };
+  if (!ok.body) return { pose: normPose(out), ok };
+  // 學生的身體座標：L = 往學生自己的左邊，U = 往上，F = 往前（朝鏡頭）
+  const L = unit(sub(P(11), P(12)), [1, 0, 0]);
+  let U = vis(23) > VIS && vis(24) > VIS ? sub(mul(add(P(11), P(12)), 0.5), mul(add(P(23), P(24)), 0.5)) : [0, -1, 0];
+  U = unit(sub(U, mul(L, dot(U, L))), [0, -1, 0]);
+  let F = unit(cross(L, U), [0, 0, -1]); if (F[2] > 0) F = mul(F, -1);
+  // 學生的方向 → 機甲的方向（照鏡子：學生的左邊 = 畫面左邊 = x 負）
+  const toMech = d => unit([-dot(d, L), dot(d, U), wl ? dot(d, F) : 0]);
+  // 傾斜和歪頭用畫面上的位置算（比 3D 穩）
+  const I = i => [lm[i].x * aspect, lm[i].y];
+  const s2 = [I(11)[0] - I(12)[0], I(11)[1] - I(12)[1]];
+  out.lean = deg(Math.atan2(s2[1], Math.abs(s2[0]) || 1e-6));
+  if (vis(7) > VIS && vis(8) > VIS) { const e = [I(7)[0] - I(8)[0], I(7)[1] - I(8)[1]]; out.head = deg(Math.atan2(e[1], Math.abs(e[0]) || 1e-6)) - out.lean; }
+  const arm = (sh, el, wr, key) => {
+    if (vis(sh) <= VIS || vis(el) <= VIS) return false;
+    out[key + 'a'] = toMech(sub(P(el), P(sh)));
+    out[key + 'b'] = vis(wr) > VIS ? toMech(sub(P(wr), P(el))) : out[key + 'a'];
+    return true;
   };
-  const a1 = arm(SL, P(13), P(15), 1);   // 學生左手
-  const a2 = arm(SR, P(14), P(16), -1);  // 學生右手
-  if (a1) { out.lu = a1[0]; out.lf = a1[1]; ok.l = true; }
-  if (a2) { out.ru = a2[0]; out.rf = a2[1]; ok.r = true; }
-  return { pose: clampPose(out), ok };
+  ok.l = arm(11, 13, 15, 'l');
+  ok.r = arm(12, 14, 16, 'r');
+  return { pose: normPose(out), ok };
 }
 
-// 即時跟隨用的平滑（指數移動平均）
-export function smoothPose(prev, next, k = 0.4) {
-  const o = {}; for (const key of POSE_KEYS) o[key] = prev[key] + (next[key] - prev[key]) * k; return o;
+// 一組姿勢取平均（「記住」時用最後幾幀平均，比較穩）
+export function averagePose(list) {
+  const o = {}; for (const k of ARMS) o[k] = unit(list.reduce((s, p) => add(s, p[k]), [0, 0, 0]));
+  o.lean = list.reduce((s, p) => s + p.lean, 0) / list.length; o.head = list.reduce((s, p) => s + p.head, 0) / list.length;
+  return normPose(o);
 }

@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { loadTemplate, makeMech, SLOTS } from './rig.js';
-import { REST, fromLandmarks, smoothPose, poseDistance, clampPose } from './pose.js';
+import { REST, fromLandmarks, smoothPose, poseDistance, clampPose, normPose, fixBody, averagePose, angleBetween } from './pose.js';
 import { RULES, scoreDance, poseAt } from './score.js';
 import { runProject } from './compile.js';
 import { starterProject } from './starter.js';
@@ -222,10 +222,32 @@ stage.addEventListener('pointerup', endDrag); stage.addEventListener('pointercan
 const LEG = { L1: 0.469, L2: 0.508, H: 0.96 }; // 大腿、小腿長度與髖到腳踝的高度（從模型量的）
 // 腿用兩節骨頭反算：骨盆下降 dip、某一隻腳抬高 lift 時，另一隻腳的腳底還是貼在地上
 function legAngles(h) { const H = Math.max(0.55, Math.min(LEG.L1 + LEG.L2 - 0.002, h)); return [Math.acos((LEG.L1 ** 2 + H * H - LEG.L2 ** 2) / (2 * LEG.L1 * H)), Math.acos((LEG.L2 ** 2 + H * H - LEG.L1 ** 2) / (2 * LEG.L2 * H))]; }
+// 手臂：肩膀用「上臂方向 + 手肘往哪邊彎」兩個方向決定（不會繞到奇怪的地方）；手肘只能往前彎，跟真的手肘一樣
+// 機甲模型裡，上臂和前臂在關節歸零時都沿著 -y，手肘繞 x 軸、負的角度是往前彎（從模型量的）
+const ARM = { L: { bend: new THREE.Vector3(0, 0, 1) }, R: { bend: new THREE.Vector3(0, 0, 1) } };
+const _A = new THREE.Vector3(), _B = new THREE.Vector3(), _K = new THREE.Vector3(), _C0 = new THREE.Vector3(), _C1 = new THREE.Vector3(), _Z = new THREE.Vector3(0, 0, 1);
+const _m0 = new THREE.Matrix4(), _m1 = new THREE.Matrix4();
+function setArm(k, a, b) {
+  const sh = mech.J['sh' + k], el = mech.J['el' + k], st = ARM[k];
+  const u0 = st.u0 || (st.u0 = el.position.clone().normalize());
+  _A.set(a[0], a[1], a[2]).normalize(); _B.set(b[0], b[1], b[2]).normalize();
+  const theta = Math.min(_A.angleTo(_B), rad(150));
+  // 手肘往哪邊彎：前臂扣掉跟上臂同方向的部分。手打直時沿用上一次的方向，避免突然翻轉
+  _K.copy(_B).addScaledVector(_A, -_B.dot(_A));
+  if (_K.lengthSq() < 0.03) {
+    _K.copy(st.bend).addScaledVector(_A, -st.bend.dot(_A));
+    if (_K.lengthSq() < 0.02) { _K.set(0, 0, 1).addScaledVector(_A, -_A.z); if (_K.lengthSq() < 0.02) _K.set(0, 1, 0).addScaledVector(_A, -_A.y); }
+  }
+  _K.normalize(); st.bend.copy(_K);
+  _C0.crossVectors(u0, _Z); _C1.crossVectors(_A, _K);
+  _m0.makeBasis(u0, _Z, _C0).transpose(); _m1.makeBasis(_A, _K, _C1).multiply(_m0);
+  sh.quaternion.setFromRotationMatrix(_m1);
+  el.rotation.set(-theta, 0, 0);
+}
 function applyPose(p, legs) {
   const J = mech.J, { dip = 0, liftL = 0, liftR = 0 } = legs || {};
-  J.shL.rotation.set(-0.08, 0, -rad(p.lu)); J.elL.rotation.set(0, 0, -rad(p.lf));
-  J.shR.rotation.set(-0.08, 0, rad(p.ru)); J.elR.rotation.set(0, 0, rad(p.rf));
+  p = fixBody(p);
+  setArm('L', p.la, p.lb); setArm('R', p.ra, p.rb);
   J.handL.rotation.set(0, 0, 0); J.handR.rotation.set(0, 0, 0);
   J.torso.rotation.set(0.03, 0, rad(p.lean)); J.head.rotation.z = rad(p.head);
   for (const [k, lift] of [['L', liftL], ['R', liftR]]) { const [a, b] = legAngles(LEG.H - dip - lift); J['hip' + k].rotation.x = -a; J['knee' + k].rotation.x = a + b; J['ankle' + k].rotation.x = -b; }
@@ -247,12 +269,14 @@ function drawFigure(cv, p, color) {
   g.save(); g.translate(50 * u, 78 * u); g.rotate(-rad(p.lean)); g.lineCap = 'round'; g.lineJoin = 'round';
   g.strokeStyle = '#8a9bb0'; g.lineWidth = 5 * u; g.beginPath(); g.moveTo(-9 * u, 0); g.lineTo(-13 * u, -34 * u); g.lineTo(13 * u, -34 * u); g.lineTo(9 * u, 0); g.closePath(); g.stroke();
   g.save(); g.translate(0, -34 * u); g.rotate(-rad(p.head)); g.beginPath(); g.arc(0, -11 * u, 7 * u, 0, 7); g.stroke(); g.restore();
-  g.strokeStyle = color; g.lineWidth = 6 * u;
-  for (const [sx, up, bend] of [[-1, p.lu, p.lf], [1, p.ru, p.rf]]) {
-    const L = 17 * u, x0 = sx * 13 * u, y0 = -34 * u;
-    const x1 = x0 + sx * Math.sin(rad(up)) * L, y1 = y0 + Math.cos(rad(up)) * L;
-    const x2 = x1 + sx * Math.sin(rad(up + bend)) * L, y2 = y1 + Math.cos(rad(up + bend)) * L;
-    g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+  p = normPose(p); const L = 19 * u;
+  for (const [sx, a, b] of [[-1, p.la, p.lb], [1, p.ra, p.rb]]) {
+    const x0 = sx * 13 * u, y0 = -34 * u, x1 = x0 + a[0] * L, y1 = y0 - a[1] * L, x2 = x1 + b[0] * L, y2 = y1 - b[1] * L;
+    const z = (a[2] + b[2]) / 2;
+    g.globalAlpha = z < -0.3 ? 0.45 : 1; g.strokeStyle = color;
+    g.lineWidth = 6 * u * (1 + Math.max(0, a[2]) * 0.4); g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+    g.lineWidth = 6 * u * (1 + Math.max(0, b[2]) * 0.5); g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+    g.globalAlpha = 1; g.fillStyle = color; g.beginPath(); g.arc(x2, y2, 4 * u * (1 + Math.max(0, b[2]) * 0.8), 0, 7); g.fill(); // 手往前伸，拳頭畫大一點
   }
   g.restore();
 }
@@ -268,7 +292,7 @@ function renderSlots() {
     el.classList.toggle('locked', locked);
     drawFigure(slotCv[i], locked ? null : S.slots[i], COLORS[i]);
     btn.textContent = locked ? `第 ${slotUnlockLevel(i)} 關解鎖` : S.slots[i] ? '重新記' : '記住';
-    btn.disabled = locked || !S.camReady;
+    btn.disabled = locked || !S.camReady || !S.calibrated;
   });
   ED.editor.steps = S.slots.slice(0, cap).filter(Boolean).length;
 }
@@ -418,7 +442,7 @@ async function startCamera() {
     try { landmarker = await make('GPU'); } catch { landmarker = await make('CPU'); }
     S.mpSource = local ? 'local' : 'cdn'; S.camReady = true;
     msg.style.display = 'none'; overlay.width = video.videoWidth; overlay.height = video.videoHeight;
-    renderSlots(); hint('按「記住」後有 3 秒可以擺好姿勢。');
+    startCalib();
   } catch (e) {
     console.warn(e);
     msg.innerHTML = `<p>${e && e.name === 'NotAllowedError' ? '鏡頭沒有打開。請在網址列旁邊允許使用鏡頭，再按一次。' : '鏡頭或姿勢辨識沒有啟動成功。'}</p><button class="btn hot" id="camOn">再試一次</button><button class="btn ghost" id="demo">用示範舞步</button>`;
@@ -430,22 +454,71 @@ function useDemo() {
   $('camMsg').innerHTML = '<p>已放入示範舞步。</p><button class="btn ghost" id="camOn">改用鏡頭</button>'; bindCamButtons();
   renderSlots(); recompile(); hint('到「編舞」用積木把舞步排進拍子。');
 }
+$('calibSkip').onclick = () => nextCalib();
+$('recalib').onclick = () => startCalib();
 function bindCamButtons() { const a = $('camOn'), b = $('demo'); if (a) a.onclick = startCamera; if (b) b.onclick = useDemo; }
 bindCamButtons();
+
+/* ---------------- 定位：確定機甲的手臂真的跟學生一致，才開始記舞步 ---------------- */
+const X = [1, 0, 0], NX = [-1, 0, 0], UP = [0, 1, 0], DN = [0, -1, 0], FW = [0, 0, 1];
+const CAL = [
+  { title: '站好', text: '站到鏡頭前，讓畫面看得到你的肩膀和兩隻手。', fig: { la: [-0.15, -0.99, 0], lb: [-0.15, -0.99, 0], ra: [0.15, -0.99, 0], rb: [0.15, -0.99, 0] },
+    test: (p, ok) => ok.body && ok.l && ok.r },
+  { title: '雙手平舉', text: '兩隻手往旁邊伸直，像一個 T 字。', fig: { la: NX, lb: NX, ra: X, rb: X }, bias: true,
+    test: (p, ok) => ok.l && ok.r && p.la[0] < -0.75 && p.ra[0] > 0.75 && p.lb[0] < -0.7 && p.rb[0] > 0.7 && Math.abs(p.la[1]) < 0.45 && Math.abs(p.ra[1]) < 0.45 },
+  { title: '雙手往前伸', text: '兩隻手往前伸直，指著鏡頭。', fig: { la: [-0.15, 0, 0.99], lb: [-0.1, 0, 1], ra: [0.15, 0, 0.99], rb: [0.1, 0, 1] },
+    test: (p, ok) => ok.l && ok.r && p.la[2] > 0.55 && p.ra[2] > 0.55 && Math.abs(p.la[1]) < 0.6 && Math.abs(p.ra[1]) < 0.6 },
+  { title: '只舉右手', text: '把右手舉高，左手放下。', fig: { la: [-0.15, -0.99, 0], lb: [-0.15, -0.99, 0], ra: [0.2, 0.98, 0], rb: [0.15, 0.99, 0] },
+    test: (p, ok) => ok.l && ok.r && p.ra[1] > 0.6 && p.la[1] < -0.3 },
+];
+const HOLD = 900, SKIP_AFTER = 10000;
+const C = { step: -1, since: 0, start: 0, zs: [] };
+S.calibrated = false; S.zBias = 0;
+// 這台鏡頭看「前後」的偏差：T 字時手臂應該剛好在身體兩側（z = 0），量到多少就扣掉多少
+const unbias = p => { if (!S.zBias) return p; const o = { ...p }; for (const k of ['la', 'lb', 'ra', 'rb']) o[k] = [p[k][0], p[k][1], p[k][2] - S.zBias]; return normPose(o); };
+function startCalib() {
+  S.calibrated = false; S.zBias = 0; C.step = 0; C.since = 0; C.start = performance.now(); C.zs = [];
+  $('calib').hidden = false; $('recalib').hidden = true; renderCalib(); renderSlots(); hint('先定位，確定機甲的手跟你一樣。');
+}
+function renderCalib(prog = 0) {
+  const st = CAL[C.step]; if (!st) return;
+  $('calibTitle').textContent = `定位 ${C.step + 1} / ${CAL.length}　${st.title}`; $('calibText').textContent = st.text;
+  drawFigure($('calibFig'), { ...st.fig, lean: 0, head: 0 }, prog > 0 ? '#5dff8a' : '#52f6ff');
+  $('calibBar').style.width = `${Math.round(prog * 100)}%`;
+  $('calibSkip').hidden = performance.now() - C.start < SKIP_AFTER;
+}
+function nextCalib() {
+  if (CAL[C.step].bias && C.zs.length) { const z = C.zs.reduce((a, b) => a + b, 0) / C.zs.length; S.zBias = Math.max(-0.5, Math.min(0.5, z)); }
+  C.step++; C.since = 0; C.start = performance.now(); C.zs = [];
+  if (C.step >= CAL.length) { S.calibrated = true; $('calib').hidden = true; $('recalib').hidden = false; renderSlots(); hint('定位完成！按「記住」後有 3 秒可以擺好姿勢。'); return; }
+  renderCalib();
+}
+function tickCalib(now, raw, ok) {
+  if (S.calibrated || C.step < 0 || !CAL[C.step]) return;
+  const st = CAL[C.step], p = st.bias ? raw : unbias(raw), good = raw && ok && st.test(p, ok);
+  if (good) { if (!C.since) C.since = now; if (st.bias) C.zs.push((raw.la[2] + raw.ra[2] + raw.lb[2] + raw.rb[2]) / 4); }
+  else { C.since = 0; C.zs = []; }
+  const prog = C.since ? Math.min(1, (now - C.since) / HOLD) : 0;
+  renderCalib(prog);
+  if (prog >= 1) nextCalib();
+}
 
 const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16]];
 let lastVideoT = -1;
 function track(now) {
   if (!landmarker || S.tab !== 'teach' || S.playing || video.readyState < 2 || video.currentTime === lastVideoT) return; // 只在教舞步時辨識，省電腦的力氣
   lastVideoT = video.currentTime;
-  const res = landmarker.detectForVideo(video, now), lm = res.landmarks && res.landmarks[0];
+  const res = landmarker.detectForVideo(video, now), lm = res.landmarks && res.landmarks[0], wl = res.worldLandmarks && res.worldLandmarks[0];
   const g = overlay.getContext('2d'), W = overlay.width, H = overlay.height; g.clearRect(0, 0, W, H);
-  if (!lm) { S.liveOk = null; return; }
-  const { pose, ok } = fromLandmarks(lm, W / H, S.live || REST);
-  S.live = S.live ? smoothPose(S.live, pose, 0.45) : pose; S.liveOk = ok;
+  if (!lm) { S.liveOk = null; tickCalib(now, null, null); return; }
+  const { pose: raw, ok } = fromLandmarks(lm, W / H, S.live || REST, wl);
+  tickCalib(now, raw, ok);
+  const pose = unbias(raw);
+  S.live = S.live ? smoothPose(S.live, pose, 0.4) : pose; S.liveOk = ok;
   recent.push({ pose, ok, t: now }); while (recent.length > 12) recent.shift();
+  const okCol = l => l ? '#52f6ffee' : '#ff4d6dcc';
   g.lineWidth = 6; g.lineCap = 'round';
-  for (const [a, b] of BONES) { const A = lm[a], B = lm[b]; if ((A.visibility ?? 1) < 0.5 || (B.visibility ?? 1) < 0.5) continue; g.strokeStyle = a === 11 && b === 12 ? '#ffffffcc' : '#52f6ffee'; g.beginPath(); g.moveTo(A.x * W, A.y * H); g.lineTo(B.x * W, B.y * H); g.stroke(); }
+  for (const [a, b] of BONES) { const A = lm[a], B = lm[b]; if ((A.visibility ?? 1) < 0.5 || (B.visibility ?? 1) < 0.5) continue; g.strokeStyle = a === 11 && b === 12 ? '#ffffffcc' : okCol(a % 2 ? ok.l : ok.r); g.beginPath(); g.moveTo(A.x * W, A.y * H); g.lineTo(B.x * W, B.y * H); g.stroke(); }
 }
 let rec = null;
 document.addEventListener('click', e => {
@@ -459,8 +532,7 @@ function tickRecord(now) {
   $('count').classList.remove('on'); const i = rec.i; rec = null;
   const good = recent.filter(r => now - r.t < 400 && r.ok.body && r.ok.l && r.ok.r);
   if (good.length < 3) return hint('鏡頭要看得到肩膀和兩隻手，退後一點再試一次。', true);
-  const avg = {}; for (const k of Object.keys(REST)) avg[k] = good.reduce((s, r) => s + r.pose[k], 0) / good.length;
-  setSlot(i, avg);
+  setSlot(i, averagePose(good.map(r => r.pose)));
 }
 
 /* ---------------- 主迴圈 ---------------- */
@@ -513,4 +585,4 @@ function frame(now) {
 })();
 
 // 給自動測試與接手的人用
-window.__dance = { S, ED, view, buildMech: l => { S.lookKey = JSON.stringify(l); buildMech(l); }, setSlot, useDemo, play, setTab, compileNow, scoreDance, fireFx, peek: p => { S.peek = { pose: clampPose(p), until: Infinity }; }, get passed() { return passed; } };
+window.__dance = { S, ED, view, THREE, C, CAL, tickCalib, startCalib, get mech() { return mech; }, buildMech: l => { S.lookKey = JSON.stringify(l); buildMech(l); }, setSlot, useDemo, play, setTab, compileNow, scoreDance, fireFx, peek: p => { S.peek = { pose: clampPose(p), until: Infinity }; }, get passed() { return passed; } };

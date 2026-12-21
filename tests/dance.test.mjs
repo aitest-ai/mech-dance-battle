@@ -1,42 +1,57 @@
 // 舞蹈引擎的單元測試：node tests/dance.test.mjs
 import assert from 'node:assert/strict';
-import { fromLandmarks, poseDistance, poseSimilarity, REST, maxJointDelta } from '../public/js/pose.js';
+import { fromLandmarks, poseDistance, poseSimilarity, REST, maxJointDelta, normPose, fixBody, BODY, angleBetween } from '../public/js/pose.js';
 import { RULES, simulate, scoreDance, travelSec, poseAt } from '../public/js/score.js';
 
-// 造一組假的關鍵點：學生面對鏡頭，所以學生的左肩在畫面右邊（x 比較大）
-function fake({ l = [0, 0], r = [0, 0], tilt = 0 } = {}) {
-  const lm = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, visibility: 0 }));
-  const set = (i, x, y) => lm[i] = { x: x / (4 / 3), y, visibility: 1 };
-  const rad = d => d * Math.PI / 180, L = 0.15;
-  const SLx = 0.767, SRx = 0.567, sy = 0.4, dy = Math.tan(rad(tilt)) * 0.1;
-  set(11, SLx, sy + dy); set(12, SRx, sy - dy); set(7, 0.70, 0.25); set(8, 0.634, 0.25);
-  const arm = (sh, el, wr, sx, sy0, side, [up, bend]) => {
-    const ex = sx + side * Math.sin(rad(up)) * L, ey = sy0 + Math.cos(rad(up)) * L;
-    const wx = ex + side * Math.sin(rad(up + bend)) * L, wy = ey + Math.cos(rad(up + bend)) * L;
-    set(el, ex, ey); set(wr, wx, wy);
-  };
-  arm(11, 13, 15, SLx, sy, 1, l); arm(12, 14, 16, SRx, sy, -1, r);
-  return lm;
+// 造一組假的關鍵點：學生面對鏡頭。給「機甲座標」的手臂方向（x 畫面右、y 上、z 往前），換成 MediaPipe 的座標：
+// 影像 x 往右（學生的左肩在畫面右邊）、y 往下；3D 世界座標 z 越小越靠近鏡頭。
+function fake({ la = [-0.1, -1, 0], lb = [-0.1, -1, 0], ra = [0.1, -1, 0], rb = [0.1, -1, 0], tilt = 0, hide = [] } = {}) {
+  const lm = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, visibility: 0 })), wl = lm.map(() => ({ x: 0, y: 0, z: 0 }));
+  const toMP = d => { const n = Math.hypot(...d); return [-d[0] / n, -d[1] / n, -d[2] / n]; };
+  const rad = d => d * Math.PI / 180, L1 = 0.28, L2 = 0.26, dy = Math.tan(rad(tilt)) * 0.18;
+  const set = (i, p) => { wl[i] = { x: p[0], y: p[1], z: p[2] }; lm[i] = { x: 0.5 + p[0] * 0.75, y: 0.45 + p[1] * 1.0, visibility: hide.includes(i) ? 0.1 : 1 }; };
+  const SL = [0.18, -0.45 + dy, 0], SR = [-0.18, -0.45 - dy, 0];
+  set(11, SL); set(12, SR); set(23, [0.12, 0, 0]); set(24, [-0.12, 0, 0]); set(7, [0.07, -0.62, 0]); set(8, [-0.07, -0.62, 0]);
+  const arm = (S, e, w, a, b) => { const A = toMP(a), B = toMP(b); const E = S.map((v, k) => v + A[k] * L1), W = E.map((v, k) => v + B[k] * L2); set(e, E); set(w, W); };
+  arm(SL, 13, 15, la, lb); arm(SR, 14, 16, ra, rb);
+  return { lm, wl };
 }
 const near = (a, b, tol = 2) => assert.ok(Math.abs(a - b) <= tol, `${a} 應該接近 ${b}`);
+const dirNear = (v, w, tol = 8) => assert.ok(angleBetween(v, w) <= tol, `${JSON.stringify(v)} 應該接近 ${JSON.stringify(w)}`);
+const read = o => { const f = fake(o); return fromLandmarks(f.lm, 4 / 3, REST, f.wl); };
 
-// 1. 關鍵點 → 角度
+// 1. 關鍵點 → 手臂方向
 {
-  let p = fromLandmarks(fake({ l: [90, 0], r: [0, 0] })).pose;
-  near(p.lu, 90); near(p.lf, 0); near(p.ru, 0); near(p.lean, 0);
-  p = fromLandmarks(fake({ l: [90, 90], r: [170, 0] })).pose;   // 左手平舉再往上彎，右手舉高
-  near(p.lu, 90); near(p.lf, 90); near(p.ru, 170);
-  p = fromLandmarks(fake({ l: [185, 0], r: [-20, 0] })).pose;   // 舉過頭、往內交叉
-  near(p.lu, 185); near(p.ru, -20);
-  p = fromLandmarks(fake({ tilt: 10 })).pose; near(p.lean, 10, 3); // 左肩（畫面右）比較低 = 往學生的左邊傾
-  const hidden = fake(); hidden[13].visibility = 0.1;
-  const r = fromLandmarks(hidden, 4 / 3, { ...REST, lu: 77 }); assert.equal(r.ok.l, false); assert.equal(r.pose.lu, 77); // 看不清楚就沿用上一幀
+  let p = read({ la: [-1, 0, 0], lb: [-1, 0, 0], ra: [1, 0, 0], rb: [1, 0, 0] }).pose;          // T 字
+  dirNear(p.la, [-1, 0, 0]); dirNear(p.ra, [1, 0, 0]); dirNear(p.lb, [-1, 0, 0]); near(p.lean, 0);
+  p = read({ la: [0, 0, 1], lb: [0, 0, 1], ra: [0, 0, 1], rb: [0, 0, 1] }).pose;               // 雙手往前伸：一定在身體前面
+  assert.ok(p.la[2] > 0.9 && p.ra[2] > 0.9 && p.lb[2] > 0.9);
+  p = read({ la: [0, 1, 0], lb: [0, 1, 0] }).pose; dirNear(p.la, [0, 1, 0]);                    // 舉左手（左手 = 畫面左邊的機甲手臂）
+  p = read({ la: [-1, 0, 0], lb: [0, 1, 0] }).pose; dirNear(p.la, [-1, 0, 0]); dirNear(p.lb, [0, 1, 0]); // 平舉再往上彎
+  p = read({ tilt: 10 }).pose; near(p.lean, 10, 3);                                             // 往學生的左邊傾
+  // 在胸前揮手（左手往右揮過身體）：不會穿過胸口，而是在胸口前面
+  p = read({ la: [0.2, -0.6, 0.4], lb: [1, 0.2, 0.1] }).pose;
+  assert.ok(p.la[2] > 0.3 && p.lb[2] > 0.1, '手在身體前面');
+  const S = [-BODY.sh, 0, 0], E = S.map((v, k) => v + p.la[k] * BODY.L1), H = E.map((v, k) => v + p.lb[k] * BODY.L2);
+  assert.ok(H[2] > 0.24 || Math.abs(H[0]) > 0.27, '手腕沒有穿進胸口');
+  // 看不清楚的手沿用上一幀
+  const f = fake(); f.lm[13].visibility = 0.1;
+  const r = fromLandmarks(f.lm, 4 / 3, normPose({ ...REST, la: [-1, 0, 0] }), f.wl); assert.equal(r.ok.l, false); dirNear(r.pose.la, [-1, 0, 0], 1);
+  // 沒有 3D 資料時退回只看畫面（分不出前後，但左右上下要對）
+  const g = fake({ la: [-1, 0, 0], lb: [-1, 0, 0] }); const q = fromLandmarks(g.lm, 4 / 3, REST, null).pose; dirNear(q.la, [-1, 0, 0], 10);
 }
-// 2. 姿勢差異
+// 2. 格式換算、穿過身體的修正、姿勢差異
 {
-  const A = { lu: 0, lf: 0, ru: 0, rf: 0, lean: 0, head: 0 }, B = { ...A, lu: 90, ru: 90 };
-  near(poseDistance(A, B), 52.9, 0.2); assert.equal(poseDistance(A, A), 0); near(poseSimilarity(A, B), 0.41, 0.01);
-  assert.equal(maxJointDelta(A, B), 90); near(travelSec(A, B), 0.375, 0.001);
+  const old = normPose({ lu: 90, lf: 90, ru: 0, rf: 0, lean: 5, head: 0 });                     // 舊格式：左手平舉、前臂往上彎
+  dirNear(old.la, [-1, 0, 0], 1); dirNear(old.lb, [0, 1, 0], 1); dirNear(old.ra, [0, -1, 0], 1); assert.equal(old.lean, 5);
+  const cross = fixBody({ ...REST, lb: [1, 0, 0], la: [0.3, -0.9, 0] });                       // 前臂往內橫過胸口
+  assert.ok(cross.lb[2] > 0.3, '前臂被推到胸口前面');
+  const back = normPose({ ...REST, la: [0, -0.5, -0.9], lb: [0.5, 0, -0.9] });                  // 手在背後：留在背後
+  assert.ok(back.lb[2] < 0);
+  const A = normPose({ la: [0, -1, 0], lb: [0, -1, 0], ra: [0, -1, 0], rb: [0, -1, 0] }), B = normPose({ la: [-1, 0, 0], lb: [-1, 0, 0], ra: [1, 0, 0], rb: [1, 0, 0] });
+  near(poseDistance(A, B), 90, 0.5); assert.equal(poseDistance(A, A), 0); near(poseSimilarity(A, B), 0.25, 0.01);
+  assert.equal(Math.round(maxJointDelta(A, B)), 90); near(travelSec(A, B), 0.375, 0.003);
+  assert.deepEqual(normPose(normPose(B)), normPose(B)); // 再算一次結果一樣
 }
 // 3. 排隊與慢到位
 const P = [{ lu: 140, lf: 0, ru: 140, rf: 0, lean: 0, head: 0 }, { lu: 0, lf: 0, ru: 0, rf: 0, lean: 0, head: 0 }, { lu: 90, lf: 90, ru: 90, rf: -90, lean: 10, head: 0 }];
@@ -49,7 +64,7 @@ const T = RULES.TPB;
   // 200 BPM 一拍 0.3 秒：來不及，越排越慢
   const fast = simulate({ v: 1, bpm: 200, beats: 4, poses: P, cues: [0, 1, 2, 3].map(b => ({ t: b * T, p: b % 2 })) });
   assert.ok(fast.moves[3].late > fast.moves[1].late && fast.moves[1].late > 0.1);
-  const mid = poseAt(ok, (ok.moves[1].start + ok.moves[1].arrive) / 2); near(mid.lu, 70, 1);
+  const mid = poseAt(ok, (ok.moves[1].start + ok.moves[1].arrive) / 2); near(angleBetween(mid.la, [0, -1, 0]), 70, 2);
 }
 // 4. 評分
 {
