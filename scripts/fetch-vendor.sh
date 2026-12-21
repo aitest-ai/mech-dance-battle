@@ -5,9 +5,10 @@
 set -uo pipefail
 VER="0.10.14"
 MODEL_URL="https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task"
+HAND_URL="https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/public/vendor/mediapipe"
-if [ -f "$OUT/vision_bundle.mjs" ] && [ -f "$OUT/pose_landmarker_lite.task" ] && [ "${FORCE:-0}" != "1" ]; then echo "mediapipe already fetched, skipping"; exit 0; fi
+if [ -f "$OUT/vision_bundle.mjs" ] && [ -f "$OUT/pose_landmarker_lite.task" ] && [ -f "$OUT/hand_landmarker.task" ] && [ "${FORCE:-0}" != "1" ]; then echo "mediapipe already fetched, skipping"; exit 0; fi
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 (
   set -e
@@ -15,10 +16,11 @@ TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
   npm pack "@mediapipe/tasks-vision@$VER" --silent >/dev/null
   tar -xzf mediapipe-tasks-vision-*.tgz
   curl -fsSL --retry 3 -o pose_landmarker_lite.task "$MODEL_URL"
-  [ "$(wc -c < pose_landmarker_lite.task)" -gt 1000000 ]
+  curl -fsSL --retry 3 -o hand_landmarker.task "$HAND_URL"
+  [ "$(wc -c < pose_landmarker_lite.task)" -gt 1000000 ] && [ "$(wc -c < hand_landmarker.task)" -gt 1000000 ]
   rm -rf "$OUT"; mkdir -p "$OUT/wasm"
   cp package/vision_bundle.mjs "$OUT/"
   cp package/wasm/vision_wasm_internal.js package/wasm/vision_wasm_internal.wasm package/wasm/vision_wasm_nosimd_internal.js package/wasm/vision_wasm_nosimd_internal.wasm "$OUT/wasm/"
-  cp pose_landmarker_lite.task "$OUT/"
+  cp pose_landmarker_lite.task hand_landmarker.task "$OUT/"
 ) && echo "mediapipe fetched: $(du -sh "$OUT" | cut -f1)" || { echo "mediapipe fetch failed; the page will fall back to the CDN"; rm -rf "$OUT"; }
 exit 0

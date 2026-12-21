@@ -20,7 +20,7 @@ function walk(ir, fn) {
 }
 const has = (n, test) => { let f = false; walk({ start: [n] }, x => { if (test(x)) f = true; }); return f; };
 const count = (ir, op) => { let k = 0; walk(ir, n => { if (n.o === op) k++; }); return k; };
-const DANCE_OPS = new Set(['dance_pose', 'dance_hit', 'dance_wait']);
+const DANCE_OPS = new Set(['dance_pose', 'dance_hit', 'dance_gest', 'dance_wait']);
 
 export const LEVELS = [
   {
@@ -83,7 +83,7 @@ export function checkLevel(level, ctx) {
   const c = ctx.compiled;
   if (!c || c.error || !c.dance) return { ok: false, why: c && c.error || '' };
   if (c.dance.timeout) return { ok: false, why: '程式停不下來，先把它修好。' };
-  if (!c.dance.cues.length) return { ok: false, why: '程式裡還沒有排到任何舞步。' };
+  if (!c.dance.cues.length && !(c.dance.hcues || []).length) return { ok: false, why: '程式裡還沒有排到任何舞步。' };
   const why = L.check(ctx);
   return { ok: !why, why: why || '' };
 }

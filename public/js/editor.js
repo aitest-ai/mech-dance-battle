@@ -18,6 +18,7 @@ class DanceExtension {
         { opcode: 'whenMusic', blockType: 'hat', text: '當音樂開始', isEdgeActivated: false },
         '---',
         { opcode: 'pose', blockType: 'command', text: '擺出舞步 [STEP]', arguments: { STEP: num(1) } },
+        { opcode: 'gest', blockType: 'command', text: '擺出手勢 [GEST]', arguments: { GEST: num(1) } },
         { opcode: 'wait', blockType: 'command', text: '等待 [BEATS] 拍', arguments: { BEATS: num(1) } },
         { opcode: 'hit', blockType: 'command', text: '在第 [BEAT] 拍擺好舞步 [STEP]', arguments: { BEAT: num(1), STEP: num(1) } },
         { opcode: 'feet', blockType: 'command', text: '腳步換成 [KIND]', arguments: { KIND: { type: 'string', menu: 'FEET', defaultValue: '踏步' } } },
@@ -32,7 +33,7 @@ class DanceExtension {
     };
   }
   whenMusic() { return false; }
-  pose() {} wait() {} hit() {} feet() {} fx() {}
+  pose() {} gest() {} wait() {} hit() {} feet() {} fx() {}
   beat() { return 1; } beats() { return ed.song ? ed.song.beats : 16; } bpm() { return ed.song ? ed.song.bpm : 100; } steps() { return ed.steps || 0; }
 }
 

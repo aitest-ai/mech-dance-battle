@@ -33,7 +33,17 @@ header label{font-size:13px;color:var(--mute);white-space:nowrap}
 #teach[hidden],#code[hidden]{display:none}
 .hd{font:700 12px var(--hud);letter-spacing:.08em;color:var(--cy);margin-bottom:6px}
 #camBox{position:relative;aspect-ratio:4/3;background:#000;border:1px solid var(--line);overflow:hidden}
-#camBox>video,#camBox>canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+#camBox>video{position:absolute;width:2px;height:2px;opacity:0;pointer-events:none}
+#camBox>canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#camBox>canvas.mirror{transform:scaleX(-1)}
+.bar1{display:flex;gap:6px;margin-bottom:8px}
+.chip{min-height:36px;padding:0 14px;border:1px solid var(--line);background:#0008;font:700 14px var(--hud);white-space:nowrap}
+.chip[aria-selected="true"]{border-color:var(--cy);background:#52f6ff1f;color:var(--cy)}
+#modeTag{position:absolute;left:10px;top:8px;font:700 22px var(--hud);color:#fff;text-shadow:0 0 8px #000,0 1px 3px #000;pointer-events:none}
+#camBar{display:flex;gap:8px;margin-top:8px}
+#camBar[hidden],#camBar [hidden]{display:none}
+#camBar select{flex:1;min-height:38px;background:#000b;border:1px solid var(--line);padding:0 8px;font-size:14px}
+#camBar .btn{min-height:38px;font-size:14px}
 #camMsg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:14px;gap:10px;align-content:center;background:#07090dd9}
 #camMsg p{margin:0;color:var(--mute);font-size:14px}
 #count{position:absolute;inset:0;display:none;place-items:center;font:700 96px var(--hud);color:#fff;text-shadow:0 0 24px var(--cy);pointer-events:none}
@@ -100,6 +110,7 @@ body.big #beatLamp{bottom:16px}
 .tc{height:30px;border:1px solid var(--line);background:var(--panel);display:flex;align-items:center;justify-content:center;gap:1px;font:700 12px var(--hud);position:relative;overflow:hidden}
 .tc:nth-child(4n+1){border-left-color:#52708f}
 .tc span{color:var(--c)}
+.tc span.g{background:var(--c);color:#07090d;padding:0 2px;line-height:14px}
 .tc.ok{border-bottom:3px solid var(--ok)}.tc.late{border-bottom:3px solid var(--or)}.tc.miss{border-bottom:3px solid var(--red)}
 .tc.now{box-shadow:0 0 0 2px #fff inset}
 #legend{display:none;gap:12px;padding:0 12px 4px;font-size:12px;color:var(--mute)}
@@ -136,17 +147,18 @@ body.big #beatLamp{bottom:16px}
   <main id="pane">
     <section id="teach">
       <div>
-        <div class="hd">站到鏡頭前　機甲會像照鏡子一樣跟著你動</div>
+        <div class="bar1"><button class="chip" id="md_auto">自動</button><button class="chip" id="md_body">上半身</button><button class="chip" id="md_hand">手部特寫</button></div>
         <div id="camBox">
           <video id="video" playsinline muted></video><canvas id="overlay"></canvas>
           <div id="camMsg"><button class="btn hot" id="camOn">打開鏡頭</button><button class="btn ghost" id="demo">沒有鏡頭，用示範舞步</button></div>
-          <div id="count"></div>
+          <div id="modeTag"></div><div id="count"></div>
           <div id="calib" hidden><canvas id="calibFig" width="160" height="160"></canvas><div class="cb"><b id="calibTitle"></b><p id="calibText"></p><div class="bar"><i id="calibBar"></i></div><button class="btn ghost" id="calibSkip" hidden>跳過這一步</button></div></div>
         </div>
         <div class="row2"><div id="hint">按「記住」後有 3 秒可以擺好姿勢。</div><button class="btn ghost" id="recalib" hidden>重新定位</button></div>
+        <div id="camBar" hidden><select id="camSel" aria-label="選鏡頭"></select><button class="btn ghost" id="camRot">轉畫面</button><button class="btn ghost" id="camFlip">左右翻轉</button></div>
       </div>
       <div>
-        <div class="hd">我的舞步　最多 8 個</div>
+        <div class="bar1"><button class="chip" id="pn_body">我的舞步</button><button class="chip" id="pn_hand">我的手勢</button></div>
         <div id="slots"></div>
       </div>
     </section>

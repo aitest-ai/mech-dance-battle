@@ -169,3 +169,43 @@ import { SONGS } from '../public/js/songs.js';
   assert.equal(LEVELS.length, 5);
   console.log('五關與 M2 通過');
 }
+
+// 7. 手勢：用真人照片（MediaPipe 官方測試照片）的關鍵點驗證
+import fs from 'node:fs';
+import { readHand, toPixels, handSize, gestDistance, normGest, normHand, lerpGest, aim, nextMode, handPoints, RELAX } from '../public/js/hand.js';
+import { gestAt, SHOW } from '../public/js/score.js';
+{
+  const real = JSON.parse(fs.readFileSync(new URL('./hands.json', import.meta.url))), H = {};
+  for (const [k, v] of Object.entries(real)) H[k] = v.hands.map(h => { const lm = h.lm.map(p => ({ x: p[0], y: p[1], z: p[2] })), side = h.side === 'Left' ? 'l' : 'r'; return { side, size: handSize(lm, v.w, v.h), h: readHand(toPixels(lm, v.w, v.h), side) }; });
+  const bent = h => h.c.map(v => v > 0.5 ? 1 : 0).join('');
+  assert.equal(bent(H.victory[0].h), '10011'); assert.equal(bent(H.pointing_up[0].h), '10111'); assert.equal(bent(H.fist[0].h), '11111'); assert.equal(bent(H.thumb_up[0].h), '01111');
+  for (const x of [...H.right_hands, ...H.left_hands]) { assert.equal(bent(x.h), '00000'); assert.ok(x.h.s > 0.4, '手指張開'); }
+  assert.ok(H.fist[0].h.n[2] > 0.8 && H.victory[0].h.n[2] > 0.8, '手心朝鏡頭'); assert.ok(H.right_hands[0].h.n[2] < -0.8 && H.left_hands[1].h.n[2] < -0.8, '手背朝鏡頭');
+  assert.ok(Object.values(H).flat().every(x => x.size > 0.16), '特寫照片都要認成手部模式');
+  const G = k => normGest({ r: H[k][0].h }), names = ['victory', 'pointing_up', 'fist', 'thumb_up', 'right_hands'];
+  names.forEach((a, i) => names.forEach((b, j) => { const d = gestDistance(G(a), G(b)); assert.ok(i === j ? d < 0.01 : d > RULES.DISTINCT, `${a} ${b} ${d}`); }));
+  assert.deepEqual(normHand(normHand(H.fist[0].h)), normHand(H.fist[0].h));
+  assert.equal(lerpGest(RELAX, G('fist'), 0).r, null); assert.ok(Math.abs(lerpGest(RELAX, G('fist'), 1).r.c[2] - 1) < 1e-6);
+  // 手心朝觀眾的手勢：前臂往上、平舉、垂下都還是朝觀眾
+  for (const b of [[0, 1, 0], [-1, 0, 0], [1, 0, 0], [-0.16, -0.93, 0.33]]) { const n = Math.hypot(...b); assert.ok(aim({ a: [0, 1, 0], n: [0, 0, 1] }, b.map(v => v / n)).n[2] > 0.9, String(b)); }
+  assert.ok(handPoints(H.victory[0].h, 'r').fingers.flat(2).every(Number.isFinite));
+  // 自動切換：手要大而且穩定一段時間
+  let st = { mode: 'body', since: 0 }; const go = (from, to, o) => { for (let t = from; t <= to; t += 100) st = nextMode(st, t, o); return st.mode; };
+  assert.equal(go(1000, 1500, { size: 0.3 }), 'body'); assert.equal(go(1600, 1700, { size: 0 }), 'body'); assert.equal(go(1800, 3000, { size: 0.3 }), 'hand');
+  assert.equal(go(3100, 4000, { size: 0 }), 'hand'); assert.equal(go(4100, 4200, { size: 0.3 }), 'hand'); assert.equal(go(4300, 6500, { size: 0 }), 'body');
+  assert.equal(go(7000, 9000, { size: 0.19, body: true }), 'body'); // 看得到身體時，手伸向鏡頭不會誤切
+
+  // 積木：手勢是另一軌，跟舞步同時進行
+  const gs = [G('fist'), G('right_hands'), G('victory'), null], song = { bpm: 100, beats: 16 }, run = (make, g = gs, o) => runProject(build(make), [P[0], P[1], P[2]], song, o, g);
+  let r = run(b => { b.when('手', [b.repeat(8, [b.gest(1), b.wait(1), b.gest(2), b.wait(1)])]); b.hat([b.broadcast('手'), b.repeat(8, [b.pose(1), b.wait(1), b.pose(2), b.wait(1)])]); });
+  assert.equal(r.dance.cues.length, 16); assert.equal(r.dance.hcues.length, 16);
+  let sc = scoreDance(r.dance); assert.equal(sc.beat, 20); assert.equal(sc.detail.distinct, 4); assert.equal(sc.detail.tracks, 2); assert.equal(sc.detail.hmoves.length, 16);
+  assert.ok(gestAt(sc.sim, 0.6 * 2).r.c[1] > 0.9 && gestAt(sc.sim, 0.6 * 3).r.c[1] < 0.2);
+  // 只有手勢也能拿高分，而且機甲會把手舉到胸前
+  r = run(b => { b.hat([b.repeat(2, [b.gest(1), b.wait(1), b.gest(2), b.wait(1), b.gest(1), b.wait(1), b.gest(2), b.wait(1)]), b.repeat(4, [b.gest(3), b.wait(1), b.gest(2), b.wait(1)])]); });
+  sc = scoreDance(r.dance); assert.ok(sc.auto > 50, `只有手勢 ${sc.auto}`); assert.deepEqual(poseAt(sc.sim, 3), SHOW);
+  // 沒記住、沒解鎖的手勢會提醒；沒有手勢時資料裡不會多出欄位
+  r = run(b => { b.hat([b.gest(4), b.gest(9), b.pose(1)]); }); assert.equal(r.warns.length, 2); assert.ok(!('gests' in r.dance));
+  r = run(b => { b.hat([b.gest(3)]); }, gs, { cap: 2 }); assert.match(r.warns[0], /解鎖/);
+  console.log('手勢通過');
+}
