@@ -6,6 +6,10 @@ import { footwork } from './feet.js';
 const $ = id => document.getElementById(id);
 let store, onEdit = () => {}, forms = [null, null, null, null], n = 4, sel = '我的隊形 1', walk = [];
 export const getForms = () => forms;
+// 合舞：隊形存在共用的表裡，人數跟著全組的機甲數
+let room = null, solo = null;
+export function setRoom(o) { if (o) { solo ||= { forms, n }; room = o; forms = o.forms.slice(); n = o.n; } else if (solo) { forms = solo.forms; n = solo.n; solo = room = null; } walk = []; }
+export function refresh(f, k) { if (!room) return; forms = f.slice(); n = k; if (!$('form').hidden) { draw(); go(true); } }
 export const TINT = ['#ffb020', '#52f6ff', '#ff4fa3', '#5dff8a', '#c35cff', '#ffe14d', '#7fb0ff'];
 const base = () => ({ form: sel, n, cx: 0, cy: 0, rot: 0, gap: 1 }), mineIdx = () => MINE.indexOf(sel);
 // 自己的隊形一開始從「一字」長出來；每份都存滿 7 個位置，改人數時不會不見
@@ -33,7 +37,7 @@ function draw(keep) {
   $('fcopy').hidden = mine; $('fmir').hidden = $('fclr').hidden = !mine;
   $('fcards').innerHTML = [...MINE, ...FORMS].map((k, i) => { const m = i < MINE.length, p = m ? (forms[i] ? forms[i].p.slice(0, n + 1) : null) : slots({ ...base(), form: k }); return `${i === 0 ? '<h3>我的隊形</h3>' : i === MINE.length ? '<h3>內建隊形</h3>' : ''}<button class="fcard" data-f="${k}" aria-pressed="${k === sel}">${p ? mini(p) : '<svg viewBox="-260 -200 520 400" aria-hidden="true"><rect x="-240" y="-180" width="480" height="360"/></svg>'}<b>${k}</b></button>`; }).join('');
 }
-const save = () => { store.set('dance.forms.v1', forms); store.set('dance.formn.v1', n); onEdit(); };
+const save = () => { if (room) { const k = mineIdx(); if (k >= 0 && forms[k]) room.save(k, { p: forms[k].p.map(q => q.slice()) }); return; } store.set('dance.forms.v1', forms); store.set('dance.formn.v1', n); onEdit(); };
 // 換隊形時照「路線不交叉」重新分配，跟真的跳舞時一樣
 function go(quick) { const P = now(), s = performance.now() / 1000; if (!quick && walk.length === P.length && P.length > 1) { const cur = walk.map(w => [w.b[0] / STAGE.UNIT, -w.b[1] / STAGE.UNIT]), k = assign(cur.slice(1), P.slice(1), [cur[0], P[0]]); send([P[0], ...k.map(i => P[1 + i])], s); } else send(P, s, quick); }
 export function open() { draw(); go(); }

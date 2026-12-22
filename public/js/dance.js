@@ -15,6 +15,7 @@ import { setScore } from './contest.js';
 import { runProject } from './compile.js';
 import { starterProject, EXAMPLES, exampleProject } from './starter.js';
 import * as FORM_ from './formui.js';
+import * as ROOM_ from './roomui.js';
 import { cast, actorAt, isStaged, sayAt, themeAt, gait, STAGE } from './stagecraft.js';
 import { SONGS, songById } from './songs.js';
 import { LEVELS, unlocks, slotUnlockLevel, checkLevel } from './levels.js';
@@ -47,7 +48,7 @@ const store = {
 // 老師試用時在網址後面加 ?unlock=all，五關全部打開（不會存起來）
 const ALL = new URLSearchParams(location.search).get('unlock') === 'all';
 let passed = ALL ? 5 : Math.max(0, Math.min(5, store.get('dance.level.v1', 0) | 0));
-const U = () => unlocks(passed);
+const U = () => unlocks(ROOM_.on() ? 5 : passed);
 const savedSlots = store.get('dance.slots.v1', []);
 const savedG = store.get('dance.gests.v1', []);
 const S = {
@@ -59,7 +60,7 @@ const S = {
 };
 const songOpen = id => songById(id).free || U().songs;
 if (!songOpen(S.song)) S.song = 'practice';
-const song = () => songById(S.song);
+const song = () => (ROOM_.on() ? ROOM_.song() : songById(S.song));
 
 /* ---------------- 機甲（舞台本身在 stage.js） ---------------- */
 let me = null; // 自己的機甲
@@ -81,7 +82,7 @@ const feetAt = (dance, tick) => { let f = 'bounce'; for (const c of dance.feet |
 /* ---------------- 這一屆的指定動作（用比賽曲時顯示在舞台下面） ---------------- */
 const setCv = [0, 1, 2].map(i => $('set' + i));
 function renderSet() {
-  const on = S.loaded && S.song === 'contest'; $('setBox').hidden = !on; if (!on) return;
+  const on = S.loaded && S.song === 'contest' && !ROOM_.on(); $('setBox').hidden = !on; if (!on) return;
   const T = SHOW_.targets(), c = S.compiled, ok = c && !c.error && c.dance && (c.dance.cues.length || (c.dance.hcues || []).length), r = ok ? setScore(scoreDance(c.dance), c.dance, T.poses) : null;
   $('setName').textContent = `第 ${T.round} 屆指定動作`; $('setPt').textContent = r ? `${r.score} / 15` : '';
   T.poses.forEach((p, i) => { const hit = r && r.hits[i].like >= 0.8; drawFigure(setCv[i], p, hit ? '#4dff9a' : '#ffb020'); setCv[i].classList.toggle('hit', !!hit); setCv[i].setAttribute('aria-label', hit ? `指定動作 ${i + 1}，做到了` : `指定動作 ${i + 1}`); });
@@ -124,7 +125,7 @@ function saveSlot(kind, i, v) {
   const K = KIND[kind], list = K.list(), dist = (a, b) => itemDistance(kind, a, b); list[i] = v;
   const twin = list.findIndex((p, j) => p && j !== i && j < U().slots && dist(p, v) < RULES.DISTINCT);
   hint(twin >= 0 ? `${K.name} ${i + 1} 和${K.name} ${twin + 1} 太像了，換一個差多一點的分數會更高。` : `記住${K.name} ${i + 1} 了。`, twin >= 0);
-  store.set(kind === 'body' ? 'dance.slots.v1' : 'dance.gests.v1', list); renderSlots(); recompile();
+  if (ROOM_.on()) ROOM_.put([[`${kind === 'body' ? 'p' : 'g'}:${i}`, v]]); else store.set(kind === 'body' ? 'dance.slots.v1' : 'dance.gests.v1', list); renderSlots(); recompile();
 }
 const setSlot = (i, pose) => saveSlot('body', i, clampPose(pose));
 $('slots').addEventListener('click', e => {
@@ -153,7 +154,7 @@ function renderLevel(why, good) {
 /* ---------------- 編譯與時間軸 ---------------- */
 const currentProject = () => S.edReady ? ED.projectJSON() : S.project;
 const slotsForCompile = () => S.slots.map((p, i) => i < U().slots ? p : null);
-function compileNow() { const u = U(); S.compiled = runProject(currentProject(), slotsForCompile(), song(), { feet: u.feet, fx: u.fx, cap: u.slots, forms: FORM_.getForms() }, S.gslots.map((g, i) => i < u.slots ? g : null)); syncLook(); return S.compiled; }
+function compileNow() { const u = U(); if (ROOM_.on()) { S.compiled = ROOM_.compile(); if (S.tab === 'teach') syncLook(); return S.compiled; } S.compiled = runProject(currentProject(), slotsForCompile(), song(), { feet: u.feet, fx: u.fx, cap: u.slots, forms: FORM_.getForms() }, S.gslots.map((g, i) => i < u.slots ? g : null)); syncLook(); return S.compiled; }
 const cueCount = c => c.dance.cues.length + (c.dance.hcues || []).length;
 let compT = 0;
 function recompile() { clearTimeout(compT); compT = setTimeout(() => { if (S.playing) return; compileNow(); S.result = null; renderTimeline(); renderMsg(); renderSet(); $('score').classList.remove('on'); $('legend').classList.remove('on'); }, 250); }
@@ -183,6 +184,7 @@ let bannerT = 0;
 function banner(html, ms = 2600) { $('banner').innerHTML = html; $('banner').classList.add('on'); clearTimeout(bannerT); bannerT = setTimeout(() => $('banner').classList.remove('on'), ms); }
 function play() {
   if (S.playing) return;
+  if (ROOM_.on()) return ROOM_.playHere();
   const c = compileNow(); S.result = null; renderTimeline(); $('score').classList.remove('on'); $('legend').classList.remove('on');
   renderMsg(); if (c.error || !cueCount(c)) return;
   const result = scoreDance(c.dance), music = startSong(song(), COUNT_IN, 0.75, c.dance.snd), acts = cast(c.dance, result.sim);
@@ -233,19 +235,20 @@ function openEnter(dance) {
 }
 $('enCancel').onclick = () => $('enterDlg').close();
 $('play').onclick = play;
-$('stop').onclick = () => S.playing && endPlay(false);
+$('stop').onclick = () => (ROOM_.on() ? ROOM_.stop() : S.playing && endPlay(false));
 $('big').onclick = () => { S.big = V.big = !S.big; crowd.visible = S.big; document.body.classList.toggle('big', S.big); $('big').textContent = S.big ? '回到編輯' : '大舞台'; setTimeout(resize, 30); };
 addEventListener('keydown', e => { if (e.key === 'Escape' && S.big) $('big').click(); });
 
 /* ---------------- 分頁與編輯器 ---------------- */
 let saveT = 0;
+function watchEditor() { if (S.edReady) ED.editor.onChange = () => { recompile(); clearTimeout(saveT); saveT = setTimeout(() => { if (ROOM_.on()) return; S.project = JSON.parse(ED.projectJSON()); store.set('dance.project.v1', S.project); }, 1200); }; }
 async function openEditor() {
   if (S.edReady || openEditor.busy) return; openEditor.busy = true;
   try {
     await ED.mount($('edSlot'));
-    try { await ED.loadProject(S.project); } catch (e) { console.warn(e); await ED.loadProject(starterProject()); renderMsg('上次的程式讀不出來，先換成範例程式。'); }
+    try { await ED.loadProject(ROOM_.on() ? ROOM_.project() : S.project); } catch (e) { console.warn(e); await ED.loadProject(starterProject()); renderMsg('上次的程式讀不出來，先換成範例程式。'); }
     S.edReady = true; $('edWait').remove();
-    ED.editor.onChange = () => { recompile(); clearTimeout(saveT); saveT = setTimeout(() => { S.project = JSON.parse(ED.projectJSON()); store.set('dance.project.v1', S.project); }, 1200); };
+    if (ROOM_.on()) ROOM_.bindEditor(); else watchEditor();
     recompile();
   } catch (e) { console.warn(e); $('edWait').textContent = '編輯器沒有載入成功，請重新整理網頁。'; }
   openEditor.busy = false;
@@ -261,27 +264,29 @@ $('exSel').onchange = async e => {
 $('exBack').onclick = async () => { const p = store.get('dance.backup.v1', null); if (!p || !S.edReady || S.playing) return; await ED.loadProject(p); try { localStorage.removeItem('dance.backup.v1'); } catch { /* 存不了就算了 */ } renderEx(); recompile(); };
 renderEx();
 function setTab(tab) {
-  S.tab = tab; $('teach').hidden = tab !== 'teach'; $('code').hidden = tab !== 'code'; $('form').hidden = tab !== 'form'; $('tabForm').setAttribute('aria-selected', tab === 'form');
+  S.tab = tab; $('teach').hidden = tab !== 'teach'; $('code').hidden = tab !== 'code'; $('form').hidden = tab !== 'form'; $('flow').hidden = tab !== 'flow'; $('tabFlow').setAttribute('aria-selected', tab === 'flow'); $('tabForm').setAttribute('aria-selected', tab === 'form');
   if (tab === 'form') { S.back = null; FORM_.open(); } else if (S.formOn) { S.formOn = false; S.crew.forEach(d => { d.visible = false; }); S.back = { x: me.x, z: me.z, yaw: 0, at: performance.now() / 1000 }; FORM_.reset(); }
   $('tabTeach').setAttribute('aria-selected', tab === 'teach'); $('tabCode').setAttribute('aria-selected', tab === 'code');
-  if (tab === 'code') { openEditor(); setTimeout(() => window.dispatchEvent(new Event('resize')), 50); }
+  if (ROOM_.on()) { S.formOn = false; if (me && !ROOM_.playing()) me.visible = tab === 'teach'; ROOM_.tab(tab); if (tab === 'teach') recompile(); }
+  if (tab === 'code') { openEditor(); setTimeout(() => ROOM_.centerOnce(), 500); setTimeout(() => window.dispatchEvent(new Event('resize')), 50); }
 }
 // 三個地方：首頁（#home）、練習（#teach、#code）、比賽（#contest）
 S.scr = 'studio';
 function route() {
-  const h = location.hash.slice(1), scr = h === 'teach' || h === 'code' || h === 'form' ? 'studio' : h === 'contest' || h === 'follow' ? h : 'home';
+  const h = location.hash.slice(1), scr = h === 'teach' || h === 'code' || h === 'form' || (h === 'flow' && ROOM_.on()) ? 'studio' : h === 'contest' || h === 'follow' ? h : /^team|^flow/.test(h) ? 'team' : 'home';
+  if (scr !== 'studio' && ROOM_.on()) ROOM_.leave();
   if (S.playing) endPlay(false); if (S.big) $('big').click();
   if (scr !== 'studio') { S.crew.forEach(d => { d.visible = false; }); FORM_.radar(null); }
   if (S.scr === 'follow') FOLLOW_.close(); if (S.scr !== 'studio' && S.loaded) SHOW_.leave();
-  S.scr = scr; document.body.dataset.scr = scr; $('tabContest').setAttribute('aria-selected', scr === 'contest'); $('tabFollow').setAttribute('aria-selected', scr === 'follow');
+  S.scr = scr; document.body.dataset.scr = scr; $('tabContest').setAttribute('aria-selected', scr === 'contest'); $('tabFollow').setAttribute('aria-selected', scr === 'follow'); $('tabTeam').setAttribute('aria-selected', scr === 'team');
   if (scr === 'studio') { if (me) me.visible = true; setTab(h); } else { $('tabTeach').setAttribute('aria-selected', false); $('tabForm').setAttribute('aria-selected', false); $('tabCode').setAttribute('aria-selected', false); }
   if (!S.loaded) return;
-  if (scr !== 'studio') { if (me) me.visible = false; if (scr === 'home') SHOW_.openHome(); else if (scr === 'follow') FOLLOW_.open(); else SHOW_.openContest(); } else renderSet();
+  if (scr !== 'studio') { if (me) me.visible = false; if (scr === 'home' || scr === 'team') { SHOW_.openHome(); document.body.dataset.scr = scr; if (scr === 'team') ROOM_.openLobby((h.match(/^team=(\d{6})$/) || [])[1]); } else if (scr === 'follow') FOLLOW_.open(); else SHOW_.openContest(); } else renderSet();
   resize();
 }
 addEventListener('hashchange', route);
-$('tabForm').onclick = () => { location.hash = 'form'; }; $('tabTeach').onclick = () => { location.hash = 'teach'; }; $('tabCode').onclick = () => { location.hash = 'code'; }; $('tabFollow').onclick = () => { if (S.scr === 'follow') { FOLLOW_.close(); FOLLOW_.open(); } else location.hash = 'follow'; }; $('tabContest').onclick = () => { if (S.scr === 'contest') SHOW_.openContest(); else location.hash = 'contest'; };
-addEventListener('pagehide', () => { if (S.edReady) store.set('dance.project.v1', JSON.parse(ED.projectJSON())); });
+$('tabTeam').onclick = () => { location.hash = 'team'; }; $('tabFlow').onclick = () => { location.hash = 'flow'; }; $('tabForm').onclick = () => { location.hash = 'form'; }; $('tabTeach').onclick = () => { location.hash = 'teach'; }; $('tabCode').onclick = () => { location.hash = 'code'; }; $('tabFollow').onclick = () => { if (S.scr === 'follow') { FOLLOW_.close(); FOLLOW_.open(); } else location.hash = 'follow'; }; $('tabContest').onclick = () => { if (S.scr === 'contest') SHOW_.openContest(); else location.hash = 'contest'; };
+addEventListener('pagehide', () => { if (S.edReady && !ROOM_.on()) store.set('dance.project.v1', JSON.parse(ED.projectJSON())); });
 
 /* ---------------- 鏡頭與姿勢辨識（影像只在這台電腦裡處理，不會上傳） ---------------- */
 const MP_LOCAL = '/vendor/mediapipe', MP_CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
@@ -520,6 +525,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, clock.getDelta()), time = now / 1000;
   if (S.scr !== 'studio') { if (S.scr === 'follow') { track(now); FOLLOW_.tick(now); } SHOW_.frame(dt, now); tuneQuality(now - lastFrame); lastFrame = now; render(); return; }
+  if (ROOM_.on() && (S.tab !== 'teach' || ROOM_.playing())) { ROOM_.frame(dt, time); tuneQuality(now - lastFrame); lastFrame = now; render(); return; }
   track(now); tickRecord(now); animateFigs(now);
   if (!me) return;
   let place = null, target = S.tab === 'teach' && S.live && S.liveOk ? S.live : REST, legs = null, snap = false, pulse = 0, beatNow = 0;
@@ -572,9 +578,11 @@ function frame(now) {
   FORM_.init({ store, onEdit: () => recompile() });
   SHOW_.initShow({ store, go: h => { location.hash = h; }, myEntry: () => store.get('dance.entry.v1', null) });
   FOLLOW_.init({ store, cam: { start: async () => (S.camReady && video.srcObject ? true : startCamera()), error: () => S.camErr, canvas: overlay, mirror: () => S.cam.mirror }, go: h => { location.hash = h; } });
+  ROOM_.init({ store, S, ED, route, renderSlots, recompile, watchEditor, busy: () => !!rec, hideMe: v => { me.visible = !v && S.scr === 'studio'; }, refreshSong: () => { ED.editor.song = song(); $('timeline').innerHTML = ''; }, compiledRoom: () => { ED.editor.song = song(); },
+    seed: k => (k === 'body' ? S.slots.map((p, i) => p || normItem('body', DEMO[i])) : S.gslots.map((g, i) => g || DEMO_G[i])), lamps: i => beatLamps.forEach((l, j) => l.classList.toggle('on', j === i)) });
   $('loading').remove(); route(); renderSet(); resize();
   requestAnimationFrame(frame);
 })();
 
 // 給自動測試與接手的人用
-window.__dance = { S, ED, DEMO_G, setMode, setPanel, peekG: g => { S.peek = { gest: normItem('hand', g), from: performance.now(), until: Infinity }; }, applyPose: (...a) => applyPose(me.mech, ...a), footwork, SHOW, view, show: SHOW_, follow: FOLLOW_, form: FORM_, route, renderSet, THREE, C, CAL, tickCalib, startCalib, get mech() { return me.mech; }, buildMech: l => { S.lookKey = JSON.stringify(l); buildMech(l); }, setSlot, useDemo, play, setTab, compileNow, scoreDance, fireFx, peek: p => { S.peek = { pose: clampPose(p), until: Infinity }; }, get passed() { return passed; } };
+window.__dance = { S, ED, DEMO_G, setMode, setPanel, peekG: g => { S.peek = { gest: normItem('hand', g), from: performance.now(), until: Infinity }; }, applyPose: (...a) => applyPose(me.mech, ...a), footwork, SHOW, view, show: SHOW_, follow: FOLLOW_, form: FORM_, room: ROOM_, route, renderSet, THREE, C, CAL, tickCalib, startCalib, get mech() { return me.mech; }, buildMech: l => { S.lookKey = JSON.stringify(l); buildMech(l); }, setSlot, useDemo, play, setTab, compileNow, scoreDance, fireFx, peek: p => { S.peek = { pose: clampPose(p), until: Infinity }; }, get passed() { return passed; } };

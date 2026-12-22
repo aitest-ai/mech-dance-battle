@@ -7,9 +7,9 @@ export function audio() {
   if (actx.state === 'suspended') actx.resume(); return actx;
 }
 // 回傳 { spb, clock(), stop(慢慢收掉？) }。clock() = 現在是歌曲的第幾秒，預備拍是負的
-export function startSong(song, countIn, vol = 0.75, snd = null) {
+export function startSong(song, countIn, vol = 0.75, snd = null, delay = 0.15) {
   const ctx = audio(), spb = 60 / song.bpm, out = ctx.createGain(); out.gain.value = vol; out.connect(ctx.destination);
-  const t0 = ctx.currentTime + 0.15 + countIn * spb; scheduleSong(ctx, out, noiseBuf, t0, song, countIn);
+  const t0 = ctx.currentTime + delay + countIn * spb; scheduleSong(ctx, out, noiseBuf, t0, song, countIn);
   for (const o of snd || []) extra(ctx, out, t0 + o.t / 24 * spb, o, spb);
   const wall0 = performance.now() / 1000 + (t0 - ctx.currentTime);
   return {

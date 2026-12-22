@@ -145,10 +145,13 @@ body.big #beatLamp{bottom:16px}
     <a class="logo" href="#home">機甲街舞大賽</a>
     <button class="tab" id="tabTeach" aria-selected="true">教舞步</button>
     <button class="tab" id="tabForm" aria-selected="false">隊形</button>
+    <button class="tab" id="tabFlow" aria-selected="false">流程</button>
     <button class="tab" id="tabCode" aria-selected="false">編舞</button>
+    <button class="tab" id="tabTeam" aria-selected="false">合舞</button>
     <button class="tab" id="tabFollow" aria-selected="false">跟跳</button>
     <button class="tab" id="tabContest" aria-selected="false">比賽</button>
     <span class="sp"></span>
+    <div id="roomBar"><span id="rmWho"></span><button id="rmCode"></button><button class="tab" id="rmVer">版本</button><button class="tab" id="rmOut">離開</button></div>
     <label for="songSel" id="songLab">歌曲</label>
     <select id="songSel"></select>
   </header>
@@ -181,12 +184,19 @@ body.big #beatLamp{bottom:16px}
       </div>
       <div id="fcards"></div>
     </section>
-    <section id="code" hidden><div id="edWait">編輯器準備中</div><div id="edSlot"></div><div id="exBar"><button class="btn hot" id="exBack" hidden>換回我的程式</button><select id="exSel" aria-label="看範例"><option value="">看範例</option></select></div></section>
+    <section id="flow" hidden>
+      <div>
+        <div class="ftop"><h2>整支舞的流程</h2><span class="fcnt">機甲<button class="btn ghost" id="flLess" aria-label="少一台">−</button><b id="flNum"></b><button class="btn ghost" id="flMore" aria-label="多一台">＋</button>台</span></div>
+        <div id="segs"></div>
+      </div>
+      <div><h2 id="flName"></h2><h3>站中間的機甲</h3><div id="flMid"></div><h3>隊形</h3><div id="flForms"></div></div>
+    </section>
+    <section id="code" hidden><div id="pages" role="group" aria-label="選機甲"></div><div id="edWait">編輯器準備中</div><div id="edSlot"></div><div id="exBar"><button class="btn hot" id="exBack" hidden>換回我的程式</button><select id="exSel" aria-label="看範例"><option value="">看範例</option></select></div></section>
   </main>
 
   <aside id="side">
     <div id="stage"><div id="loading">機甲準備中</div><canvas id="radar" width="240" height="180" hidden aria-hidden="true"></canvas><div id="flash"></div><div id="mechName"></div><div id="banner"></div><div id="beatLamp"><s></s><s></s><s></s><s></s></div></div>
-    <div id="ctl"><button class="btn hot" id="play">試跳</button><button class="btn ghost" id="stop" disabled>停止</button><button class="btn ghost" id="big">大舞台</button></div>
+    <div id="ctl"><button class="btn hot" id="play">試跳</button><button class="btn hot" id="playAll">一起試跳</button><button class="btn ghost" id="stop" disabled>停止</button><button class="btn ghost" id="big">大舞台</button></div>
     <div id="level"><div class="lvTop"><b id="lvName"></b><span id="lvDots"></span></div><p id="lvGoal"></p><p id="lvWhy"></p></div>
     <div id="msg"></div>
     <div id="setBox" hidden><div class="hd"><b id="setName"></b><em id="setPt"></em></div><div class="fg"><canvas id="set0" width="150" height="150" role="img"></canvas><canvas id="set1" width="150" height="150" role="img"></canvas><canvas id="set2" width="150" height="150" role="img"></canvas></div></div>
@@ -199,8 +209,18 @@ body.big #beatLamp{bottom:16px}
 <section id="home">
   <h1><span>機甲</span><span>街舞大賽</span></h1>
   <p>教機甲跳你的動作，用積木編成一支舞，再上台比一場。</p>
-  <div class="go"><a class="btn hot" href="#teach">開始練舞</a><a class="btn ghost" href="#follow">跟跳挑戰</a><a class="btn ghost" href="#contest">看比賽</a></div>
+  <div class="go"><a class="btn hot" href="#teach">開始練舞</a><a class="btn ghost" href="#team">小組合舞</a><a class="btn ghost" href="#follow">跟跳挑戰</a><a class="btn ghost" href="#contest">看比賽</a></div>
 </section>
+
+<section id="lobby" aria-label="小組合舞"><div class="lb">
+  <h2>小組合舞</h2>
+  <label>你的名字或暱稱<input id="lbName" maxlength="6" autocomplete="off"></label>
+  <button class="btn hot" id="lbNew">開一組</button>
+  <form id="lbForm"><label>同學給你的代碼<input id="lbCode" maxlength="7" inputmode="numeric" autocomplete="off" placeholder="6 個數字"></label><button class="btn">加入</button></form>
+  <button class="lnk" id="lbLast" hidden></button>
+  <p id="lbMsg" role="status"></p>
+</div></section>
+<div id="toast" role="status" hidden></div>
 
 <section id="contest" aria-label="比賽">
   <nav id="steps" aria-label="比賽階段"></nav>
@@ -227,6 +247,8 @@ body.big #beatLamp{bottom:16px}
   <label>班級座號（全班比賽時老師才知道是誰）<input id="enSeat" maxlength="8" inputmode="numeric" autocomplete="off"></label>
   <div class="two"><button type="button" class="btn ghost" id="enCancel">取消</button><button class="btn hot">報名</button></div>
 </form></dialog>
+<dialog id="invDlg"><h2>邀請同學加入</h2><div id="ivQr"></div><b id="ivCode"></b><p>掃 QR code，或在「合舞」輸入代碼。</p><button class="btn hot" id="ivOk">好</button></dialog>
+<dialog id="verDlg"><h2>之前的版本</h2><div id="vrList"></div><div class="two"><button class="btn ghost" id="vrMark">現在存一版</button><button class="btn hot" id="vrOk">關閉</button></div></dialog>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 <script type="module" src="/js/dance.js"></script>
 </body>

@@ -4,7 +4,9 @@
   "type": "module",
   "scripts": {
     "dev": "node scripts/dev.mjs 8630",
-    "test": "node tests/dance.test.mjs"
+    "test": "node tests/dance.test.mjs && node tests/room.test.mjs"
   },
-  "engines": { "node": ">=20" }
+  "engines": {
+    "node": ">=20"
+  }
 }

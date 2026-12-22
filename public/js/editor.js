@@ -99,7 +99,7 @@ const ALLOW = {
   music: pre('music_', 'playDrumForBeats restForBeats playNoteForBeats setInstrument'),
 };
 const KEEP = new Set(['dance', 'team', 'mechlook', 'motion', 'looks', 'sound', 'events', 'control', 'sensing', 'operators', 'variables', 'myBlocks', 'music']);
-const DROP_BLOCKS = new Set();
+const DROP_BLOCKS = new Set(), ROOM_CAT = new Set(['team', 'motion']), ROOM_BLOCKS = new Set(['control_start_as_clone', 'control_create_clone_of', 'control_delete_this_clone']); // 合舞時走位看流程，沒有伴舞和分身
 function filterToolbox(xml) {
   if (!xml || xml.includes('data-dance-filtered')) return null;
   const doc = new DOMParser().parseFromString(xml, 'text/xml');
@@ -108,13 +108,13 @@ function filterToolbox(xml) {
   [...root.children].forEach(c => {
     if (c.nodeName !== 'category') return;
     const id = c.getAttribute('toolboxitemid') || c.getAttribute('id') || '';
-    if (id === 'dance') dance = c; if (id === 'team') team = c;
-    if (!KEEP.has(id)) { c.remove(); return; }
+    if (id === 'dance') dance = c; if (id === 'team' && !ed.room) team = c;
+    if (!KEEP.has(id) || (ed.room && ROOM_CAT.has(id))) { c.remove(); return; }
     const allow = ALLOW[id];
     [...c.children].forEach(b => {
       if (b.nodeName !== 'block') return;
       const t = b.getAttribute('type');
-      if ((allow && !allow.includes(t)) || DROP_BLOCKS.has(t)) b.remove();
+      if ((allow && !allow.includes(t)) || DROP_BLOCKS.has(t) || (ed.room && ROOM_BLOCKS.has(t))) b.remove();
     });
     if (allow) { let prevSep = true; [...c.children].forEach(b => { const sep = b.nodeName === 'sep' || b.nodeName === 'label'; if (sep && prevSep) b.remove(); prevSep = sep; }); }
   });

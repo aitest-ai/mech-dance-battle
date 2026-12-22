@@ -83,7 +83,7 @@ export const isStaged = d => !!((d.mv && d.mv.length) || (d.crew && d.crew.lengt
 // 回傳 [主角, 伴舞…]
 export function cast(dance, sim) {
   const spt = 60 / dance.bpm / RULES.TPB, one = (a, s, s0, born, end) => ({ feet: a.feet, sim: s, path: runPath(a.mv, s0, spt, born), sz: a.sz || [], ef: a.ef || [], s0, born, end, spt });
-  return [one(dance, sim || simulate(dance), START, -Infinity, Infinity), ...(dance.crew || []).map(c => one(c, simulate({ ...dance, cues: c.cues, hcues: c.hcues }), { ...START, ...c.s0 }, c.t * spt, c.e == null ? Infinity : c.e * spt))];
+  return [one(dance, sim || simulate(dance), dance.s0 ? { ...START, ...dance.s0 } : START, -Infinity, Infinity), ...(dance.crew || []).map(c => one(c, simulate({ ...dance, cues: c.cues, hcues: c.hcues }), { ...START, ...c.s0 }, c.t * spt, c.e == null ? Infinity : c.e * spt))];
 }
 const keyAt = (list, sec, spt, init, fields) => { // 大小和特效：0.25 秒滑順地變過去
   const o = {}; for (const f of fields) o[f] = init[f === 'v' ? 's' : f]; for (const k of list) { const u = (sec - k.t * spt) / 0.25; if (u <= 0) break; const e = ease(Math.min(1, u)); for (const f of fields) o[f] += (k[f] - o[f]) * e; } return o;
