@@ -1,6 +1,7 @@
 // 內嵌的 Scratch 編輯器：只建立一次；加上「舞蹈」積木，只留下編舞用得到的積木分類。
 // 做法和 Scratch 機甲研究所的 js/scratch.js 相同，不修改上游的編輯器原始碼。
 import { FEET_KINDS } from './feet.js';
+import { COSTUMES, THEMES, SOUNDS } from './stagecraft.js';
 const ed = { vm: null, ready: null, host: null, store: null, onChange: null };
 export const editor = ed;
 
@@ -67,9 +68,17 @@ class LookExtension {
 }
 
 // 只留下編舞用得到的積木
-const ALLOW = { events: ['event_whenbroadcastreceived', 'event_broadcast', 'event_broadcastandwait'] };
-const KEEP = new Set(['dance', 'mechlook', 'events', 'control', 'operators', 'variables', 'myBlocks']);
-const DROP_BLOCKS = new Set(['control_wait_until', 'control_start_as_clone', 'control_create_clone_of', 'control_delete_this_clone']);
+// 原本的 Scratch 積木只留「在舞台上真的有作用」的（compile.js 都有做）
+const pre = (p, list) => list.split(' ').map(x => p + x);
+const ALLOW = {
+  events: pre('event_', 'whenflagclicked whenbackdropswitchesto whenbroadcastreceived broadcast broadcastandwait'),
+  motion: pre('motion_', 'movesteps turnright turnleft goto gotoxy glideto glidesecstoxy pointindirection changexby setx changeyby sety ifonedgebounce xposition yposition direction'),
+  looks: pre('looks_', 'sayforsecs say switchcostumeto nextcostume switchbackdropto nextbackdrop changesizeby setsizeto changeeffectby seteffectto cleargraphiceffects show hide costumenumbername backdropnumbername size'),
+  sound: pre('sound_', 'playuntildone play'), sensing: pre('sensing_', 'timer resettimer'),
+  music: pre('music_', 'playDrumForBeats restForBeats playNoteForBeats setInstrument'),
+};
+const KEEP = new Set(['dance', 'mechlook', 'motion', 'looks', 'sound', 'events', 'control', 'sensing', 'operators', 'variables', 'myBlocks', 'music']);
+const DROP_BLOCKS = new Set();
 function filterToolbox(xml) {
   if (!xml || xml.includes('data-dance-filtered')) return null;
   const doc = new DOMParser().parseFromString(xml, 'text/xml');
@@ -88,6 +97,9 @@ function filterToolbox(xml) {
     });
     if (allow) { let prevSep = true; [...c.children].forEach(b => { const sep = b.nodeName === 'sep' || b.nodeName === 'label'; if (sep && prevSep) b.remove(); prevSep = sep; }); }
   });
+  // 下拉選單預設選第一個，比較好懂
+  const def = { looks_costume: COSTUMES[0], looks_backdrops: THEMES[1], sound_sounds_menu: SOUNDS[0] }; doc.querySelectorAll('shadow').forEach(e => { const v = def[e.getAttribute('type')], f = e.querySelector('field'); if (v && f) f.textContent = v; });
+  doc.querySelectorAll('block[type=looks_say] field[name=TEXT],block[type=looks_sayforsecs] field[name=TEXT]').forEach(f => { f.textContent = '大家好'; });
   if (dance) root.insertBefore(dance, root.firstChild);
   root.setAttribute('data-dance-filtered', '1');
   return new XMLSerializer().serializeToString(doc);
@@ -132,7 +144,14 @@ export function mount(slot) {
 export async function loadProject(json) {
   ed.vm.stopAll();
   const pj = typeof json === 'string' ? JSON.parse(json) : json;
-  pj.extensions = Array.from(new Set([...(pj.extensions || []), 'dance', 'mechlook']));
+  pj.extensions = Array.from(new Set([...(pj.extensions || []), 'dance', 'mechlook', 'music']));
+  // 造型 = 舞步 1～8、背景 = 燈光、音效 = 內建的八種。圖和聲音都用 Scratch 內建的空白檔，下拉選單才會出現名字
+  const pop = '83a9787d4cb6f3b7632b4ddfebf74367';
+  for (const t of pj.targets || []) {
+    const c = t.costumes[0]; t.costumes = (t.isStage ? THEMES : COSTUMES).map(name => ({ ...c, name })); t.currentCostume = 0;
+    if (!t.isStage) t.sounds = SOUNDS.map(name => ({ name, assetId: pop, dataFormat: 'wav', format: '', rate: 44100, sampleCount: 1032, md5ext: pop + '.wav' }));
+  }
+  if (!ed.vm.extensionManager.isExtensionLoaded('music')) try { await ed.vm.extensionManager.loadExtensionURL('music'); } catch (e) { console.warn('音樂積木沒有載入', e); }
   await ed.vm.loadProject(JSON.stringify(pj));
   const sp = ed.vm.runtime.targets.find(t => !t.isStage && t.isOriginal);
   if (sp) ed.vm.setEditingTarget(sp.id);

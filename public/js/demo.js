@@ -58,4 +58,13 @@ const LIST = [
   { mech: '新手小白', title: '第一次編舞', look: L('#e9edf2', '#8fb8e8', '#5a6b80', '#a8dcff', { finish: '亮面', antenna: '無' }), bars: 'V-B-V-B- V-B-V-B- -------- V-B-V-B- V-B-V-B- -------- -------- --------', feet: { 1: 'bounce' } },
   { mech: '珍珠奶茶', title: '搖一搖再喝', look: L('#d9b38c', '#4a2f23', '#f7efe2', '#ffd9a0', { finish: '亮面', wings: false }), bars: '4---4--- 1---1--- 4---4--- X---H--- 4---4--- 1---1--- 3---3--- O---B---', hands: '-------- g------- -------- -------- -------- g------- ', feet: { 1: 'side', 3: 'tap', 5: 'side' }, fx: { 7: 'confetti' } },
 ];
-export const DEMO_ENTRIES = LIST.map((s, i) => ({ id: 'd' + (i + 1), mech: s.mech, title: s.title, dance: dance(s) }));
+// 幾位選手示範走位、伴舞、燈光和大螢幕。拍子從 1 算起
+const B = b => (b - 1) * RULES.TPB, mv = (...l) => l.map(([b, x, y, d, r]) => ({ t: B(b), ...(d ? { d: d * RULES.TPB } : {}), x, y, r: r ?? 180 }));
+const STAGING = {
+  雷霆阿寶: d => ({ bg: [{ t: 0, k: '霓虹' }], say: [{ t: 0, s: '要打雷囉' }, { t: B(5), s: '' }], crew: [-1, 1].map(s => ({ t: B(9), s0: { x: 0, y: 40, r: 180, s: 85, c: 0, b: 0, g: 0 }, cues: d.cues.filter(c => c.t >= B(9)), feet: [{ t: B(9), f: 'step' }, { t: B(17), f: 'side' }], mv: [{ t: B(9), d: 3 * RULES.TPB, x: s * 175, y: 60, r: 180 }] })) }),
+  深海鯨: () => ({ bg: [{ t: 0, k: '海洋' }], mv: mv([1, -150, 0], [9, 0, -60, 4], [17, 150, 0, 4], [25, 0, -40, 4]) }),
+  砂糖風暴: () => ({ bg: [{ t: 0, k: '火焰' }], mv: mv([9, -140, 0, 2], [15, 140, 0, 3], [23, 0, 0, 2], [31, 0, -60, 1.5, 540]) }),
+  北極星: () => ({ bg: [{ t: 0, k: '黑白' }, { t: B(17), k: '海洋' }], say: [{ t: B(17), s: '發光' }], ef: [{ t: 0, c: 0, b: -45, g: 0 }, { t: B(17), c: 0, b: 0, g: 0 }], sz: [{ t: B(17), v: 115 }] }),
+  阿吉仔: () => ({ bg: [{ t: 0, k: '火焰' }], say: [{ t: 0, s: '廟口開場' }, { t: B(9), s: '' }], mv: mv([5, -110, -40, 2], [13, 110, -40, 3], [21, 0, 0, 2]) }),
+};
+export const DEMO_ENTRIES = LIST.map((s, i) => { const d = dance(s); return { id: 'd' + (i + 1), mech: s.mech, title: s.title, dance: { ...d, ...(STAGING[s.mech] ? STAGING[s.mech](d) : {}) } }; });

@@ -5,6 +5,7 @@ import { DEMO_ENTRIES, MOVES } from './demo.js';
 import { normPose, poseDistance, armsOnly } from './pose.js';
 import { normItem } from './clip.js';
 import { FEET_KINDS } from './feet.js';
+import { cleanStage } from './stagecraft.js';
 
 export const CONTEST = Object.freeze({ SIZE: 16, FINAL: 8, ASSIGN: 5, PICKS: 3, PEER: 25, PEER_FULL: 0.8, BATTLE_SYS: 45, BATTLE_SET: 15, BATTLE_VOTE: 40, CROWD: 28, SET_FULL: 12, SET_ZERO: 60, IDEA: 10, SHOW: 5, CLASS_MIN: 8, CLASS_MAX: 40 });
 const hash = (...a) => { let h = 2166136261; for (const c of a.join('|')) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619); } h ^= h >>> 15; h = Math.imul(h, 2246822507); h ^= h >>> 13; return (h >>> 0) / 4294967296; };
@@ -37,6 +38,7 @@ export function readEntry(o) {
     const marks = (a, k, ok) => (Array.isArray(a) ? a : []).slice(0, 200).map(c => ({ t: +c.t, [k]: c[k] })).filter(c => c.t >= 0 && c.t < end && ok.includes(c[k]));
     const out = { v: 1, song: 'contest', bpm: 100, beats: 32, poses, cues: cues(d.cues, poses.length), feet: marks(d.feet, 'f', Object.values(FEET_KINDS)), fx: marks(d.fx, 'k', ['firework', 'fog', 'confetti', 'flash']) };
     if (gests.length) { out.gests = gests; out.hcues = cues(d.hcues, gests.length); } if (d.timeout) out.timeout = true;
+    Object.assign(out, cleanStage(d, end, (a, k) => cues(a, k === 'p' ? poses.length : gests.length), a => marks(a, 'f', Object.values(FEET_KINDS))));
     if (!out.cues.length && !(out.hcues || []).length) return null;
     const look = {}; for (const [k, v] of Object.entries(d.look || {})) if ((typeof v === 'string' && (HEX.test(v) || /^[\u4e00-\u9fff]{1,4}$/.test(v))) || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v))) look[k] = v;
     out.look = { ...look, name: mech }; return { mech, title, seat: text(o.seat, 8), dance: out };

@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import * as SHOW_ from './show.js';
 import { audio, startSong } from './music.js';
-import { stage, V, resize, placeCam, loadMech, Dancer, applyPose, fireFx, tickStage, tuneQuality, render, focus, crowd } from './stage.js';
+import { stage, V, resize, placeCam, loadMech, Dancer, applyPose, fireFx, tickStage, tuneQuality, render, focus, crowd, led, setTheme } from './stage.js';
 import { REST, fromLandmarks, smoothPose, poseDistance, clampPose, normPose, fixBody, averagePose, angleBetween } from './pose.js';
 import { RULES, SHOW, scoreDance, poseAt, gestAt } from './score.js';
 import { RELAX, CURL_CAL, FINGERS, THUMB, rawCurls, readHand, toPixels, handSize, normGest, gestDistance, lerpGest, averageGest, aim, fingerAngles, thumbDirs, handPoints, nextMode } from './hand.js';
@@ -13,7 +13,8 @@ import { drawFigure, drawGest } from './figure.js';
 import * as FOLLOW_ from './followui.js';
 import { setScore } from './contest.js';
 import { runProject } from './compile.js';
-import { starterProject } from './starter.js';
+import { starterProject, EXAMPLES, exampleProject } from './starter.js';
+import { cast, actorAt, isStaged, sayAt, themeAt, gait, STAGE } from './stagecraft.js';
 import { SONGS, songById } from './songs.js';
 import { LEVELS, unlocks, slotUnlockLevel, checkLevel } from './levels.js';
 import * as ED from './editor.js';
@@ -61,7 +62,8 @@ const song = () => songById(S.song);
 
 /* ---------------- 機甲（舞台本身在 stage.js） ---------------- */
 let me = null; // 自己的機甲
-function buildMech(look) { if (me) me.setLook(look); else me = new Dancer(look); $('mechName').textContent = (look && look.name) || ''; }
+S.crew = []; S.back = null; // 伴舞（分身）、跳完走回中間的起點
+function buildMech(look) { S.crew.forEach(d => d.dispose()); S.crew = []; if (me) me.setLook(look); else me = new Dancer(look); $('mechName').textContent = (look && look.name) || ''; }
 function syncLook() {
   const look = S.compiled && S.compiled.look, k = JSON.stringify(look || null);
   if (S.loaded && k !== S.lookKey) { const first = !S.lookKey || S.lookKey === '__'; S.lookKey = k; buildMech(look); if (!first && !S.playing) S.spin = performance.now(); } // 換了外觀就轉一圈給學生看
@@ -182,12 +184,14 @@ function play() {
   if (S.playing) return;
   const c = compileNow(); S.result = null; renderTimeline(); $('score').classList.remove('on'); $('legend').classList.remove('on');
   renderMsg(); if (c.error || !cueCount(c)) return;
-  const result = scoreDance(c.dance), music = startSong(song(), COUNT_IN);
-  S.playing = { result, compiled: c, dance: c.dance, fxNext: 0, music, clock: music.clock };
+  const result = scoreDance(c.dance), music = startSong(song(), COUNT_IN, 0.75, c.dance.snd), acts = cast(c.dance, result.sim);
+  while (S.crew.length < acts.length - 1) S.crew.push(new Dancer(S.compiled.look));
+  S.back = null; S.playing = { result, compiled: c, acts, dance: c.dance, fxNext: 0, music, clock: music.clock };
   $('play').disabled = true; $('stop').disabled = false; $('songSel').disabled = true; $('banner').classList.remove('on');
 }
 function endPlay(done) {
-  const P = S.playing, r = P.result; S.playing = null;
+  const P = S.playing, r = P.result; S.playing = null; S.crew.forEach(d => { d.visible = false; }); led.say = ''; setTheme('經典'); me.size = 1; me.setFx(0, 0, 0); me.visible = S.scr === 'studio';
+  S.back = { x: me.x, z: me.z, yaw: ((me.yaw + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI, at: performance.now() / 1000 }; // 跳完走回中間
   P.music.stop(done);
   [...$('timeline').children].forEach(c => c.classList.remove('now')); beatLamps.forEach(l => l.classList.remove('on'));
   $('play').disabled = false; $('stop').disabled = true; $('songSel').disabled = false;
@@ -245,6 +249,16 @@ async function openEditor() {
   } catch (e) { console.warn(e); $('edWait').textContent = '編輯器沒有載入成功，請重新整理網頁。'; }
   openEditor.busy = false;
 }
+// 範例：先把學生自己的程式收好，隨時可以換回來
+$('exSel').insertAdjacentHTML('beforeend', EXAMPLES.map((x, i) => `<option value="${i}">${x.name}</option>`).join(''));
+const renderEx = () => { $('exBack').hidden = !store.get('dance.backup.v1', null); };
+$('exSel').onchange = async e => {
+  const i = e.target.value; e.target.value = ''; if (i === '' || !S.edReady || S.playing) return;
+  if (!store.get('dance.backup.v1', null)) store.set('dance.backup.v1', JSON.parse(ED.projectJSON()));
+  await ED.loadProject(exampleProject(+i)); renderEx(); recompile();
+};
+$('exBack').onclick = async () => { const p = store.get('dance.backup.v1', null); if (!p || !S.edReady || S.playing) return; await ED.loadProject(p); try { localStorage.removeItem('dance.backup.v1'); } catch { /* 存不了就算了 */ } renderEx(); recompile(); };
+renderEx();
 function setTab(tab) {
   S.tab = tab; $('teach').hidden = tab !== 'teach'; $('code').hidden = tab !== 'code';
   $('tabTeach').setAttribute('aria-selected', tab === 'teach'); $('tabCode').setAttribute('aria-selected', tab === 'code');
@@ -505,15 +519,16 @@ function frame(now) {
   if (S.scr !== 'studio') { if (S.scr === 'follow') { track(now); FOLLOW_.tick(now); } SHOW_.frame(dt, now); tuneQuality(now - lastFrame); lastFrame = now; render(); return; }
   track(now); tickRecord(now); animateFigs(now);
   if (!me) return;
-  let target = S.tab === 'teach' && S.live && S.liveOk ? S.live : REST, legs = null, snap = false, pulse = 0, beatNow = 0;
+  let place = null, target = S.tab === 'teach' && S.live && S.liveOk ? S.live : REST, legs = null, snap = false, pulse = 0, beatNow = 0;
   let tg = RELAX, close = 0;
   if (S.tab === 'teach' && S.camReady && S.mode === 'hand') { target = SHOW; tg = S.liveG || RELAX; close = 1; }
   if (S.peek) { if (now >= S.peek.until) S.peek = null; else if (S.peek.gest) { target = SHOW; tg = sample('hand', S.peek.gest, (now - (S.peek.from || now)) / bpmMs()); close = 1; } else { target = sample('body', S.peek.pose, (now - (S.peek.from || now)) / bpmMs()); tg = RELAX; close = 0; } }
   if (S.playing) {
     const P = S.playing, t = P.clock(), sg = song(), spb = 60 / sg.bpm, sim = P.result.sim;
-    target = poseAt(sim, t); tg = gestAt(sim, t); snap = true; close = sim.hmoves.length && !sim.moves.length ? 1 : 0; // 只有手勢的舞，鏡頭拉近看手
+    place = actorAt(P.acts[0], t); target = place.pose; tg = place.gest; snap = true; close = sim.hmoves.length && !sim.moves.length ? 1 : 0; // 只有手勢的舞，鏡頭拉近看手
     const beatF = t / spb, ph = beatF - Math.floor(beatF), b = Math.floor(beatF); beatNow = beatF; pulse = Math.exp(-ph * 5);
-    if (beatF > -COUNT_IN) legs = footwork(feetAt(P.dance, Math.max(0, beatF) * RULES.TPB), beatF);
+    legs = place.legs; led.say = sayAt(P.dance, beatF * RULES.TPB); setTheme(themeAt(P.dance, beatF * RULES.TPB));
+    P.acts.slice(1).forEach((a, i) => { const d = S.crew[i], o = actorAt(a, t); d.visible = o.visible; if (!o.visible) return; Object.assign(d, { x: o.x, z: o.z, yaw: o.yaw, size: o.size }); d.setFx(o.c, o.b, o.g); d.apply(dt, o.pose, o.legs, o.gest); });
     const fx = P.dance.fx || []; while (P.fxNext < fx.length && fx[P.fxNext].t <= beatF * RULES.TPB) fireFx(fx[P.fxNext++].k);
     const cells = $('timeline').children; for (let i = 0; i < cells.length; i++) cells[i].classList.toggle('now', i === b);
     const lb = ((b % 4) + 4) % 4; beatLamps.forEach((l, i) => l.classList.toggle('on', i === lb && ph < 0.5));
@@ -522,14 +537,20 @@ function frame(now) {
   const k = snap ? 1 : 1 - Math.exp(-dt * 12);
   S.shown = smoothPose(S.shown, target, k);
   S.shownG = k >= 1 ? tg : lerpGest(S.shownG, tg, k);
+  const wide = S.playing && isStaged(S.playing.dance) ? 1 : 0; if (Math.abs(wide - V.wide) > 0.002) { V.wide += (wide - V.wide) * (1 - Math.exp(-dt * 4)); placeCam(); }
   if (S.big) close = 0; if (Math.abs(close - V.close) > 0.002) { V.close += (close - V.close) * (1 - Math.exp(-dt * 5)); placeCam(); }
   if (S.testLegs) legs = footwork(...S.testLegs); // 自動測試用
   // 轉身：換外觀時轉一圈；拖著轉；跳舞時一律面向前方
   let yaw = view.yaw;
-  if (S.playing) { view.yaw = 0; yaw = 0; S.spin = 0; }
+  if (S.playing) { view.yaw = 0; yaw = place.yaw; S.spin = 0; me.visible = true; me.setFx(place.c, place.b, place.g); }
   else if (S.spin) { const k = (now - S.spin) / 2600; if (k >= 1) S.spin = 0; else yaw = view.yaw + Math.PI * 2 * (k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2); }
   else if (!view.drag && now > view.hold) { view.yaw = view.yaw % (Math.PI * 2); if (view.yaw > Math.PI) view.yaw -= Math.PI * 2; if (view.yaw < -Math.PI) view.yaw += Math.PI * 2; view.yaw *= Math.exp(-dt * 3); yaw = view.yaw; }
-  me.yaw = yaw; me.apply(dt, S.shown, legs, S.shownG);
+  let mx = place ? place.x : 0, mz = place ? place.z : 0; me.size = place ? place.size : 1;
+  if (!place && S.back) {
+    const B = S.back, far = Math.max(0.3, Math.hypot(B.x, B.z) / (STAGE.WALK * 0.7), Math.abs(B.yaw) / 4), at = s => { const u = Math.max(0, Math.min(1, (s - B.at - 0.5) / far)), k = 1 - u * u * (3 - 2 * u); return { x: B.x * k, z: B.z * k, yaw: B.yaw * k }; }, o = at(time);
+    mx = o.x; mz = o.z; yaw += o.yaw; const g = gait(at, time); if (g.w > 0) legs = g.legs; if (time > B.at + far + 1.2 || S.tab === 'teach') S.back = null;
+  }
+  me.x = mx; me.z = mz; focus.x = mx; me.yaw = yaw; me.apply(dt, S.shown, legs, S.shownG);
   tickStage(dt, time, { pulse, beatF: beatNow, playing: !!S.playing }); if (!rec) tuneQuality(now - lastFrame);
   // 電腦比較慢時，錄影中先不畫 3D，把力氣留給辨識，錄到的動作才會順
   slowMs += ((now - lastFrame) - slowMs) * 0.15; lastFrame = now;

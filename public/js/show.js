@@ -1,9 +1,10 @@
 // 首頁與比賽：作品清單、投票、對決、頒獎。3D 舞台來自 stage.js，賽制來自 contest.js，這裡只管「誰上台、鏡頭怎麼拍、畫面上寫什麼」。
-import { V, cam, scene, resize, Dancer, crowd, led, focus, fireFx, tickStage, portrait, PODIUM, showPodium, stage } from './stage.js';
+import { V, cam, scene, resize, Dancer, crowd, led, focus, fireFx, tickStage, portrait, PODIUM, showPodium, stage, setTheme } from './stage.js';
 import { CONTEST, STAGES, setMoves, setScore, readEntry, packEntry, addEntries, classEntries, markOf, makeEntries, assign, peerVotes, ranking, bracket, crowdVotes, judge, awards } from './contest.js';
 import { RULES, poseAt, gestAt } from './score.js';
 import { RELAX } from './hand.js';
 import { footwork } from './feet.js';
+import { cast, actorAt, gait, sayAt, themeAt } from './stagecraft.js';
 import { songById } from './songs.js';
 import { startSong, cheer, audio } from './music.js';
 import { normPose, lerpPose } from './pose.js';
@@ -26,7 +27,7 @@ function dancer(e) { let d = pool.get(e.id); if (!d) { d = new Dancer(e.dance.lo
 function setCast(list) {
   const keep = new Set(list.map(o => o.e.id));
   for (const [id, d] of pool) { d.visible = false; if (!keep.has(id) && pool.size > 5) { d.dispose(); pool.delete(id); } }
-  T.cast = list.map(o => { const d = dancer(o.e); Object.assign(d, { x: o.x || 0, y: o.y || 0, z: 0, yaw: o.yaw || 0 }); d.visible = !o.hide; return { ...o, d, fx: 0 }; });
+  T.cast = list.map(o => { const d = dancer(o.e); Object.assign(d, { x: o.x || 0, y: o.y || 0, z: 0, yaw: o.yaw || 0, size: 1 }); d.setFx(0, 0, 0); d.visible = !o.hide; const m = { x: o.x || 0, z: 0, yaw: o.yaw || 0 }; return { ...o, d, fx: 0, m0: m, m1: m, now: m, acts: null, crew: [] }; });
 }
 const WAIT = both => normPose({ la: [-0.42, -0.84, 0.34], lb: [0.84, 0.16, 0.52], ra: [0.42, -0.84, 0.34], rb: [-0.84, 0.2, 0.5], lean: both, head: -both * 1.6 }); // 等對手跳完：雙手抱胸，跟著點頭
 const PROUD = normPose({ la: [-0.6, 0.78, 0.15], lb: [-0.35, 0.93, 0.1], ra: [0.72, -0.62, -0.2], rb: [-0.66, -0.62, 0.4], lean: -5, head: -6 });
@@ -36,11 +37,13 @@ const PROUD = normPose({ la: [-0.6, 0.78, 0.15], lb: [-0.35, 0.93, 0.1], ra: [0.
 function playQueue(list, done) { T.queue = list.slice(); T.done = done; nextSeg(); }
 function nextSeg() {
   const s = T.queue.shift(); if (!s) { const f = T.done; T.seg = T.done = null; if (f) f(); return; }
-  if (T.song) T.song.stop(false); const base = songById('contest');
+  if (T.song) T.song.stop(false); const base = songById('contest'), solo = s.who && s.who.length === 1 && !T.flat ? T.cast[s.who[0]].e.dance : null;
   T.over = s.over || null; const bpm = s.bpm || base.bpm; T.spb = 60 / bpm;
-  T.song = startSong({ ...base, bpm, beats: s.beats }, s.countIn ?? COUNT_IN); T.seg = s; T.cast.forEach(c => { c.fx = 0; }); T.shot = -1; if (s.start) s.start();
+  T.song = startSong({ ...base, bpm, beats: s.beats }, s.countIn ?? COUNT_IN, 0.75, solo && !s.from ? solo.snd : null);
+  T.cast.forEach((c, i) => { c.m0 = { x: c.now.x, z: c.now.z, yaw: Math.atan2(Math.sin(c.now.yaw), Math.cos(c.now.yaw)) }; if (s.marks) c.m1 = s.marks[i]; }); // 預備拍的時候走到這一段的位置
+  T.seg = s; T.cast.forEach(c => { c.fx = 0; }); T.shot = -1; if (s.start) s.start();
 }
-export function hush() { if (T.song) T.song.stop(false); T.song = T.seg = T.done = T.over = null; T.queue = []; T.spb = 0.6; }
+export function hush() { if (T.song) T.song.stop(false); T.song = T.seg = T.done = T.over = null; T.queue = []; T.spb = 0.6; led.say = ''; setTheme('經典'); T.cast.forEach(c => { c.m0 = c.m1; c.crew.forEach(d => { d.visible = false; }); }); }
 
 /* ---------------- 鏡頭 ---------------- */
 const mix = (a, b, k) => a + (b - a) * k;
@@ -53,11 +56,11 @@ const SHOT = {
   near: x => ({ p0: [x - 0.7, 1.7, 3.7], p1: [x - 0.2, 1.65, 3.4], l: [x, 1.55, 0] }),
   podium: () => ({ p0: [-0.8, 1.75, 9.6], p1: [0.8, 1.75, 9.6], l: [0, 1.5, 0] }),
 };
-const ORDER = ['front', 'low', 'wide', 'side', 'front', 'near', 'wide', 'low'], DUET = ['wide', 'low', 'wide', 'front'];
-function aimCam(name, x, k) {
+const ORDER = ['front', 'low', 'wide', 'side', 'front', 'near', 'wide', 'low'], DUET = ['wide', 'low', 'wide', 'front'], TEAM = ['wide', 'low', 'wide', 'front', 'wide', 'low', 'wide', 'wide'];
+function aimCam(name, x, k, z = 0) {
   const s = SHOT[name](x), asp = cam.aspect, far = Math.max(1, Math.min(2.3, (name === 'podium' || name === 'wide' ? 1.45 : 0.95) / asp)), e = k * k * (3 - 2 * k);
   scene.fog.near = 12 * far; scene.fog.far = 30 * far; crowd.visible = asp > 1; // 直的螢幕鏡頭要退很遠，觀眾會擋住舞台，就不畫
-  const p = s.p0.map((v, i) => mix(v, s.p1[i], CALM ? 0.5 : e)); cam.position.set(s.l[0] + (p[0] - s.l[0]) * far, Math.max(0.35, s.l[1] + (p[1] - s.l[1]) * far), p[2] * far); cam.lookAt(...s.l);
+  const p = s.p0.map((v, i) => mix(v, s.p1[i], CALM ? 0.5 : e)); cam.position.set(s.l[0] + (p[0] - s.l[0]) * far, Math.max(0.35, s.l[1] + (p[1] - s.l[1]) * far), p[2] * far + z); cam.lookAt(s.l[0], s.l[1], s.l[2] + z);
 }
 
 /* ---------------- 每一幀（dance.js 的主迴圈在首頁和比賽時呼叫） ---------------- */
@@ -67,25 +70,32 @@ export function frame(dt, now) {
   if (T.seg) { const t = T.song.clock(); beatF = t / spb; on = T.seg.who || []; if (beatF > T.seg.beats + 0.7) { nextSeg(); } }
   else if (T.loop) { on = T.loop.who; beatF = ((time - T.loop.at) / spb) % T.loop.beats; }
   const ph = beatF - Math.floor(beatF), playing = !!(T.seg || T.loop), pulse = playing ? Math.exp(-ph * 5) : 0, from = (T.seg && T.seg.from) || 0;
+  const one = on && on.length === 1 && T.seg && !T.flat ? T.cast[on[0]] : null, walkAt = c => sec => { const u = T.seg ? Math.max(0, Math.min(1, (sec + 2.3) / 2.1)) : 1, k = u * u * (3 - 2 * u), m = f => mix(c.m0[f], c.m1[f], k); return { x: m('x'), z: m('z'), yaw: m('yaw') }; };
   T.cast.forEach((c, i) => {
-    const sim = c.e.result.sim, t = (beatF + from) * spb, act = on && on.includes(i); let pose, gest = RELAX, legs;
+    const sim = c.e.result.sim, t = (beatF + from) * spb, act = on && on.includes(i), base = walkAt(c), sec = beatF * spb, at = T.seg ? s => base(s - from * spb) : base; let pose, gest = RELAX, legs, o = { ...base(sec), size: 1, c: 0, b: 0, g: 0 };
     if (act) {
-      pose = poseAt(sim, t); gest = gestAt(sim, t); legs = footwork(feetAt(c.e.dance, Math.max(0, beatF + from) * RULES.TPB), beatF + from);
+      c.acts ||= cast(c.e.dance, sim); o = actorAt(c.acts[0], t, { base: at, k: one === c ? 1 : T.seg && !T.flat && !c.y ? 0.3 : 0 }); pose = o.pose; gest = o.gest; legs = o.legs; // 單獨表演走完整的位置，合跳縮小範圍才不會撞到
       const fx = c.e.dance.fx || []; while (c.fx < fx.length && fx[c.fx].t < from * RULES.TPB) c.fx++;
       if (T.loop) { if (beatF < 0.5) c.fx = 0; } while (c.fx < fx.length && fx[c.fx].t <= (beatF + from) * RULES.TPB) { if (!T.quietFx) fireFx(fx[c.fx].k); c.fx++; }
-    } else { const w = Math.sin(beatF * Math.PI) * 2.2; pose = T.over && beatF > -1 ? T.over(i, beatF) : c.mood === 'win' ? PROUD : WAIT(w); legs = footwork(playing ? 'bounce' : 'still', Math.max(0, beatF)); }
+    } else { const w = Math.sin(beatF * Math.PI) * 2.2, g = gait(base, sec); pose = T.over && beatF > -1 ? T.over(i, beatF) : c.mood === 'win' ? PROUD : WAIT(w); legs = g.w > 0.3 ? g.legs : footwork(playing ? 'bounce' : 'still', Math.max(0, beatF)); }
     // 換動作時慢慢接過去，不會瞬間跳到另一個姿勢
     c.k = act ? Math.min(1, (c.k ?? 1) + dt * 5) : 0; c.p = c.k >= 1 ? pose : blend(c.p || pose, pose, 1 - Math.exp(-dt * 10));
+    c.now = o; Object.assign(c.d, { x: o.x, z: o.z, yaw: o.yaw, size: o.size }); if (act && !c.hide) c.d.visible = true; c.d.setFx(o.c, o.b, o.g);
     if (c.d.mech.root.visible) c.d.apply(dt, c.p, legs, gest);
+    // 伴舞（分身）：只有單獨表演時上台
+    const team = one === c ? c.acts.slice(1) : []; while (c.crew.length < team.length) { const d = new Dancer(c.e.dance.look); pool.set(`${c.e.id}#${c.crew.length}`, d); c.crew.push(d); }
+    c.crew.forEach((d, n) => { const q = team[n] && actorAt(team[n], t, { base: at, k: 1 }); d.visible = !!(q && q.visible); if (!q || !q.visible) return; Object.assign(d, { x: q.x, z: q.z, yaw: q.yaw, size: q.size }); d.setFx(q.c, q.b, q.g); d.apply(dt, q.pose, q.legs, q.gest); });
   });
+  led.say = one ? sayAt(one.e.dance, beatF * RULES.TPB) : ''; setTheme(one ? themeAt(one.e.dance, beatF * RULES.TPB) : '經典');
   // 鏡頭：每 8 拍（合跳每 4 拍）切一次
-  let name = T.shotName, x = 0, k = (time * 0.05) % 1; const span = T.seg && T.seg.who && T.seg.who.length > 1 ? 4 : 8;
+  let name = T.shotName, x = 0, z = 0, k = (time * 0.05) % 1; const span = T.seg && T.seg.who && T.seg.who.length > 1 ? 4 : 8;
   if (T.seg || (T.loop && !name)) {
-    const n = Math.floor(Math.max(0, beatF) / span), solo = on && on.length === 1; k = Math.max(0, beatF) / span - n; name = solo ? ORDER[n % ORDER.length] : DUET[n % DUET.length]; x = solo ? T.cast[on[0]].x : 0;
+    const n = Math.floor(Math.max(0, beatF) / span), solo = on && on.length === 1; k = Math.max(0, beatF) / span - n; name = solo ? (one && one.e.dance.crew ? TEAM : ORDER)[n % ORDER.length] : DUET[n % DUET.length]; x = solo ? T.cast[on[0]].now.x : 0; if (one) z = one.now.z;
     if (beatF < 0) { name = 'wide'; k = 1 + beatF / COUNT_IN; }
     if (T.lock || T.over) { name = T.lock || 'wide'; k = 0.5; }
-  } else if (T.focusOn != null && T.cast[T.focusOn]) x = T.cast[T.focusOn].x;
-  aimCam(name || 'wide', x, name === T.shotName && !T.seg ? 0.5 + 0.5 * Math.sin(time * 0.25) : Math.min(1, k)); focus.x = x;
+  } else if (T.focusOn != null && T.cast[T.focusOn]) x = T.cast[T.focusOn].now.x;
+  T.cx = T.cx == null || name !== T.lastShot ? x : T.cx + (x - T.cx) * (1 - Math.exp(-dt * 3)); T.cz = name !== T.lastShot ? z : T.cz + (z - T.cz) * (1 - Math.exp(-dt * 3)); T.lastShot = name; // 機甲走動時，鏡頭慢慢跟上
+  aimCam(name || 'wide', T.cx, name === T.shotName && !T.seg ? 0.5 + 0.5 * Math.sin(time * 0.25) : Math.min(1, k), name === 'wide' ? 0 : T.cz); focus.x = x;
   tickStage(dt, time, { pulse, beatF, playing });
   // 倒數與進度
   const cue = T.seg ? (beatF < 0 ? String(Math.min(4, Math.ceil(-beatF))) : '') : ''; if (cue !== lastCue) { lastCue = cue; $('cue').textContent = cue; }
@@ -135,7 +145,7 @@ let faceQ = []; function faces() { document.querySelectorAll('[data-face]').forE
 const open = k => k === 'list' || (k === 'vote') || (k === 'battle' && (K.on || C.st.picks)) || (k === 'award' && C.st.done.length === 8);
 function steps() { $('steps').innerHTML = STEPS.map(([k, n]) => `<button data-step="${k}" ${open(k) ? '' : 'disabled'} aria-current="${C.view === k}">${K.on && k === 'vote' ? '評分' : n}</button>`).join(''); }
 function panel(html) { $('cPanel').innerHTML = html; $('cPanel').hidden = !html; $('cPanel').scrollTop = 0; faces(); }
-function clearStage() { hush(); T.loop = null; T.shotName = 'wide'; T.focusOn = null; $('hud').hidden = true; $('voteBox').hidden = true; $('board').hidden = true; $('awardBox').hidden = true; $('cap').innerHTML = ''; led.text = []; led.split = led.img = null; T.lock = null; crowd.paint(null); showPodium(false); document.body.classList.remove('live'); T.quietFx = false; }
+function clearStage() { hush(); T.loop = null; T.shotName = 'wide'; T.focusOn = null; $('hud').hidden = true; $('voteBox').hidden = true; $('board').hidden = true; $('awardBox').hidden = true; $('cap').innerHTML = ''; led.text = []; led.split = led.img = null; T.lock = null; T.flat = false; crowd.paint(null); showPodium(false); document.body.classList.remove('live'); T.quietFx = false; }
 
 export function openContest(view) {
   document.body.dataset.scr = 'contest'; crowd.visible = true; clearStage(); C.view = view || C.st.step; if (!open(C.view)) C.view = 'list';
@@ -249,16 +259,17 @@ function fight(a, b, n) {
     if (key !== shown) { shown = key; led.img = { cv: figs[q], x: 0.5, y: 0.4, h: 0.74 }; led.text = [0, 1].map(k => ({ t: show ? `${Math.round(R[k].hits[q].like * 100)}%` : '？', x: k ? 0.82 : 0.18, y: 0.36, size: 0.3, w: 0.3, color: k ? RIGHT : LEFT })); crowd.paint(null); }
     const e = i ? b : a, h = R[i].hits[q]; return poseAt(e.result.sim, h.beat * 0.6 + 1e-6);
   };
+  const MID = { x: 0, z: 0.2, yaw: 0 }, side = (s, near) => (near ? { x: s * DX(), z: 0, yaw: -s * 0.12 } : { x: s * DX() * 2.05, z: -1.5, yaw: -s * 0.45 }); // 輪到的人走到中間，另一個人退到旁邊
   const end = () => ballot(a, b, n); $('skip').hidden = false; $('skip').onclick = () => { if (T.queue.length) nextSeg(); else { hush(); end(); } };
   playQueue([
-    { who: [0], beats: 32, start: () => turn(0) }, { who: [1], beats: 32, start: () => turn(1) },
-    { who: null, beats: 12, over, start: () => { turn(2); led.text = [{ t: '指定動作', x: 0.5, y: 0.36, size: 0.4, color: '#fff' }]; $('hudMid').textContent = '指定動作'; } },
-    { who: [0, 1], beats: 16, from: 16, start: () => { led.img = null; turn(2); $('hudMid').textContent = '一起跳'; } },
+    { who: [0], beats: 32, marks: [MID, side(1)], start: () => turn(0) }, { who: [1], beats: 32, marks: [side(-1), MID], start: () => turn(1) },
+    { who: null, beats: 12, marks: [side(-1, 1), side(1, 1)], over, start: () => { turn(2); led.text = [{ t: '指定動作', x: 0.5, y: 0.36, size: 0.4, color: '#fff' }]; $('hudMid').textContent = '指定動作'; } },
+    { who: [0, 1], beats: 16, from: 16, marks: [side(-1, 1), side(1, 1)], start: () => { led.img = null; turn(2); $('hudMid').textContent = '一起跳'; } },
   ], end);
 }
 // 投票：觀眾的螢光棒變成支持那一邊的顏色
 function ballot(a, b, n) {
-  hush(); led.img = null; T.shotName = 'wide'; $('skip').hidden = true; V.up = innerHeight * 0.09; resize(); $('hudMid').textContent = ''; crowd.paint(null); led.text = [{ t: '投給誰？', x: 0.5, y: 0.26, size: 0.4, color: '#fff' }]; cheer(false);
+  hush(); T.cast.forEach((c, i) => { c.m0 = c.m1 = { x: (i ? 1 : -1) * DX(), z: 0, yaw: i ? -0.12 : 0.12 }; }); led.img = null; T.shotName = 'wide'; $('skip').hidden = true; V.up = innerHeight * 0.09; resize(); $('hudMid').textContent = ''; crowd.paint(null); led.text = [{ t: '投給誰？', x: 0.5, y: 0.26, size: 0.4, color: '#fff' }]; cheer(false);
   const box = $('voteBox'); box.hidden = false;
   box.innerHTML = `<div class="two"><button class="side a" data-v="0">${esc(a.mech)}</button><button class="side b" data-v="1">${esc(b.mech)}</button></div><button class="btn ghost" id="hands">改成全班舉手</button>`;
   const base = crowdVotes(a, b, C.st.seed);
@@ -292,7 +303,7 @@ function viewAward() {
   setCast(E.map((e, i) => ({ e, x: PODIUM[i].x, y: PODIUM[i].h, hide: true }))); T.shotName = 'podium'; const NAME = ['冠軍', '亞軍', '季軍'], COL = ['#ffcf3f', '#dfe8f5', '#ffab6b'];
   const token = ++revealing, alive = () => token === revealing && document.body.dataset.scr === 'contest' && C.view === 'award';
   const step = i => {
-    if (!alive()) return; const c = T.cast[i]; c.d.visible = true; c.mood = 'win'; fireFx('flash'); if (i === 0) { fireFx('firework'); fireFx('confetti'); } cheer(i === 0); crowd.paint(COL[i]);
+    if (!alive()) return; const c = T.cast[i]; c.hide = false; c.d.visible = true; c.mood = 'win'; fireFx('flash'); if (i === 0) { fireFx('firework'); fireFx('confetti'); } cheer(i === 0); crowd.paint(COL[i]);
     led.text = [{ t: `${NAME[i]}　${E[i].mech}`, x: 0.5, y: 0.16, size: 0.26, color: COL[i] }];
     if (i > 0) return setTimeout(() => step(i - 1), CALM ? 600 : 2600);
     setTimeout(() => { if (!alive()) return; playQueue([{ who: [0, 1, 2], beats: 32, countIn: 0 }], () => { T.loop = { who: [0, 1, 2], beats: 32, at: performance.now() / 1000 }; T.quietFx = true; T.shotName = 'podium'; }); }, 2600);
@@ -303,7 +314,7 @@ function viewAward() {
   setTimeout(() => step(2), 500);
 }
 
-export function leave() { hush(); revealing++; T.loop = null; T.cast.forEach(c => { c.d.visible = false; }); T.cast = []; clearStage(); crowd.visible = false; V.free = false; V.shift = V.up = 0; scene.fog.near = 12; scene.fog.far = 30; focus.x = 0; resize(); }
+export function leave() { hush(); revealing++; T.loop = null; T.cast.forEach(c => { c.d.visible = false; c.crew.forEach(d => { d.visible = false; }); }); T.cast = []; clearStage(); crowd.visible = false; V.free = false; V.shift = V.up = 0; scene.fog.near = 12; scene.fog.far = 30; focus.x = 0; resize(); }
 export function initShow(o) {
   ({ store, go, myEntry } = o); round = clampR(store.get('dance.round.v1', 1)); const k = store.get('dance.class.v1', null); if (k && k.v === 1) { K.list = k.list || []; K.marks = k.marks || {}; K.on = !!k.on && K.list.length > 0; } reload(); loadState();
   $('steps').onclick = e => { const b = e.target.closest('[data-step]'); if (b && !b.disabled) openContest(b.dataset.step); };

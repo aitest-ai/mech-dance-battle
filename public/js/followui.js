@@ -20,7 +20,7 @@ const key = e => `${e.mech}|${e.title}|${speed}`;
 export function open() {
   document.body.dataset.scr = 'follow'; crowd.visible = true; clearStage(); F = null; $('fPlay').hidden = true; $('fEnd').hidden = true;
   const list = C.entries.map(e => ({ e, lv: level(e.dance) })).sort((a, b) => (b.e.id === 'me') - (a.e.id === 'me') || a.lv - b.lv); cur = cur && C.by[cur.id] ? C.by[cur.id] : list[0].e;
-  const show = () => { setCast([{ e: cur, x: 0 }]); T.shotName = 'front'; T.loop = { who: [0], beats: 32, at: performance.now() / 1000 }; T.lock = 'front'; T.quietFx = true; };
+  const show = () => { setCast([{ e: cur, x: 0 }]); T.shotName = 'front'; T.loop = { who: [0], beats: 32, at: performance.now() / 1000 }; T.lock = 'front'; T.flat = true; T.quietFx = true; };
   const draw = () => {
     setPanel(true); $('fPanel').hidden = false;
     $('fPanel').innerHTML = `<h2>跟跳挑戰</h2><p>站在鏡頭前，跟著機甲一起跳。退後一點，讓鏡頭看得到你的兩隻手。</p>
@@ -45,7 +45,7 @@ async function begin() {
   $('fStop').onclick = () => { close(); open(); };
 }
 function start() { // 看得到人才開始倒數
-  F.begun = true; const f = F.f, me = F; setCast([{ e: { ...F.e, dance: f.dance, result: f.result }, x: 0 }]); T.lock = 'front';
+  F.begun = true; const f = F.f, me = F; setCast([{ e: { ...F.e, dance: f.dance, result: f.result }, x: 0 }]); T.lock = 'front'; T.flat = true; // 跟跳時機甲留在原地，學生才好跟
   playQueue([{ who: [0], beats: 32, bpm: FOLLOW.SPEEDS[speed] }], () => { if (F === me) finish(); });
 }
 // 每一幀：判定、滑過來的小人、鏡頭小窗

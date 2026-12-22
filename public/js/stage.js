@@ -25,13 +25,13 @@ export function resize() {
   placeCam();
 }
 // V.close：0 = 看全身，1 = 拉近看雙手；V.big：大舞台；V.free：鏡頭由 show.js 控制
-export const V = { close: 0, big: false, free: false, shift: 0, up: 0 }; // shift、up：畫面往右、往上移幾個像素（讓開面板）
+export const V = { close: 0, wide: 0, big: false, free: false, shift: 0, up: 0 }; // shift、up：畫面往右、往上移幾個像素（讓開面板）
 export function placeCam() {
   // 機甲舉手時大約高 2.6、寬 2.4：算出剛好裝得下的距離；大舞台再拉遠，把整個舞台拍進來
   const t = Math.tan(rad(cam.fov / 2)); let d = Math.max(1.5 / t, 1.45 / (t * cam.aspect));
   if (V.free) return cam.updateProjectionMatrix();
   if (V.big) { d = Math.max(3.4 / t, 5.6 / (t * cam.aspect)); cam.position.set(0, 2.9, d); cam.lookAt(0, 1.75, 0); }
-  else { const k = V.close, dc = Math.max(0.42 / t, 0.62 / (t * cam.aspect)) + 0.3; cam.position.set(0, 1.4 + 0.42 * k, d + (dc - d) * k); cam.lookAt(0, 1.24 + 0.48 * k, 0.1 * k); }
+  else { const k = V.close, dc = Math.max(0.42 / t, 0.62 / (t * cam.aspect)) + 0.3; const w = V.wide; cam.position.set(0, 1.4 + 0.42 * k + 0.9 * w, (d + (dc - d) * k) * (1 + 0.95 * w)); cam.lookAt(0, 1.24 + 0.48 * k, 0.1 * k); } // V.wide：有走位或伴舞時拉遠
   cam.updateProjectionMatrix();
 }
 new ResizeObserver(resize).observe(stage);
@@ -74,27 +74,35 @@ const wallFrame = new THREE.Mesh(new THREE.BoxGeometry(10.8, 4.95, 0.2), new THR
 wallFrame.position.set(0, 2.55, -4.72); scene.add(wallFrame);
 const hash = (a, b) => { const x = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return x - Math.floor(x); };
 // led.text：[{ t: 文字, x: 0～1, y: 0～1, size: 佔牆高的比例, color, w: 最寬佔多少 }]；led.split：左右兩邊的顏色（對決時用）
-export const led = { text: [], split: null, img: null }; // led.img：{ cv, x, y, h } 牆上放一張圖（指定動作的小人）
+export const led = { text: [], split: null, img: null, say: '' }; // led.say：「說出」積木的字，會蓋過 led.text
+// 燈光（背景積木）：頻譜由下到上的兩個顏色、三組燈的顏色、平台邊緣的色相
+const THEME = {
+  經典: { lo: [82, 246, 255], hi: [255, 79, 163], lamp: [0x52f6ff, 0xff4fa3, 0xffb020], hue: null, sat: 0.7 }, 火焰: { lo: [255, 196, 60], hi: [255, 44, 24], lamp: [0xff5a1f, 0xffb020, 0xff2e2e], hue: 0.05, sat: 0.9 },
+  海洋: { lo: [40, 96, 255], hi: [130, 255, 236], lamp: [0x1f7bff, 0x38e0ff, 0x7fffe0], hue: 0.55, sat: 0.9 }, 森林: { lo: [38, 190, 92], hi: [232, 255, 120], lamp: [0x2fbf71, 0xc8ff5a, 0x5dff8a], hue: 0.35, sat: 0.8 },
+  霓虹: { lo: [120, 60, 255], hi: [255, 60, 214], lamp: [0x7a4bff, 0xff2fd0, 0x2ff3ff], hue: 0.83, sat: 0.95 }, 黑白: { lo: [96, 104, 116], hi: [255, 255, 255], lamp: [0xffffff, 0xaab4c4, 0xffffff], hue: 0, sat: 0 },
+};
+let theme = THEME.經典, themeName = '經典';
+export function setTheme(k) { if (k === themeName || !THEME[k]) return; themeName = k; theme = THEME[k]; lamps.forEach((L, i) => { const c = theme.lamp[[0, 1, 2, 2, 1, 0][i]]; L.cone.material.color.set(c); L.lens.material.color.set(c); }); spots.forEach((l, i) => l.color.set(theme.lamp[i])); } // led.img：{ cv, x, y, h } 牆上放一張圖（指定動作的小人）
 function drawLED(time, pulse, beatIdx, playing) {
-  const g = ledG, cw = LED.W / LED.cols, chh = LED.H / LED.rows; g.globalAlpha = 1; g.fillStyle = '#020306'; g.fillRect(0, 0, LED.W, LED.H);
-  g.globalAlpha = led.text.length ? 0.34 : 1;
+  const words = led.say ? [{ t: led.say, x: 0.5, y: 0.3, size: 0.34, color: '#fff' }] : led.text, g = ledG, cw = LED.W / LED.cols, chh = LED.H / LED.rows; g.globalAlpha = 1; g.fillStyle = '#020306'; g.fillRect(0, 0, LED.W, LED.H);
+  g.globalAlpha = words.length ? 0.34 : 1;
   for (let c = 0; c < LED.cols; c++) {
     const m = Math.min(c, LED.cols - 1 - c);
     const lv = playing ? Math.min(1, pulse * (0.3 + 0.7 * hash(m, beatIdx)) + 0.15 * hash(m, beatIdx + 77) + 0.08) : 0.14 + 0.1 * Math.sin(time * 1.6 + m * 0.45);
     const h = Math.round(lv * LED.rows), side = led.split && led.split[c < LED.cols / 2 ? 0 : 1];
     for (let r = 0; r < h; r++) {
-      const k = r / LED.rows; g.fillStyle = side || `rgb(${Math.round(82 + 173 * k)},${Math.round(246 - 167 * k)},${Math.round(255 - 92 * k)})`;
+      const k = r / LED.rows; g.fillStyle = side || `rgb(${theme.lo.map((v, n) => Math.round(v + (theme.hi[n] - v) * k)).join()})`;
       g.fillRect(c * cw + 2, LED.H - (r + 1) * chh + 2, cw - 4, chh - 4);
     }
   }
   g.globalAlpha = 1; g.textAlign = 'center'; g.textBaseline = 'middle';
-  for (const o of led.text) {
+  for (const o of words) {
     let px = o.size * LED.H; g.font = `${px}px "WDXL Lubrifont TC","Noto Sans TC",sans-serif`; const mw = (o.w || 0.94) * LED.W, tw = g.measureText(o.t).width;
     if (tw > mw) { px *= mw / tw; g.font = `${px}px "WDXL Lubrifont TC","Noto Sans TC",sans-serif`; }
     g.lineJoin = 'round'; g.lineWidth = px * 0.16; g.strokeStyle = '#020306'; g.strokeText(o.t, o.x * LED.W, o.y * LED.H); g.fillStyle = o.color || '#fff'; g.fillText(o.t, o.x * LED.W, o.y * LED.H);
   }
-  if (led.img) { const h = led.img.h * LED.H; g.drawImage(led.img.cv, led.img.x * LED.W - h / 2, led.img.y * LED.H - h / 2, h, h); }
-  if (led.text.length) { g.fillStyle = '#02030688'; for (let y = 3; y < LED.H; y += 4) g.fillRect(0, y, LED.W, 1); for (let x = 3; x < LED.W; x += 4) g.fillRect(x, 0, 1, LED.H); } // 燈珠的格子感
+  if (led.img && !led.say) { const h = led.img.h * LED.H; g.drawImage(led.img.cv, led.img.x * LED.W - h / 2, led.img.y * LED.H - h / 2, h, h); }
+  if (words.length) { g.fillStyle = '#02030688'; for (let y = 3; y < LED.H; y += 4) g.fillRect(0, y, LED.W, 1); for (let x = 3; x < LED.W; x += 4) g.fillRect(x, 0, 1, LED.H); } // 燈珠的格子感
   ledTex.needsUpdate = true;
 }
 
@@ -106,7 +114,7 @@ const lamps = [0x52f6ff, 0xff4fa3, 0xffb020, 0xffb020, 0xff4fa3, 0x52f6ff].map((
   const lens = new THREE.Mesh(new THREE.CircleGeometry(0.13, 16), new THREE.MeshBasicMaterial({ color: c, toneMapped: false })); lens.rotation.x = Math.PI / 2; lens.position.y = -0.151; g.add(lens);
   const geo = new THREE.ConeGeometry(1.05, 6.4, 32, 1, true); geo.translate(0, -3.2, 0);
   const cone = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.05, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
-  g.add(cone); return { g, cone, i };
+  g.add(cone); return { g, cone, lens, i };
 });
 const key = new THREE.SpotLight(0xffffff, 90, 22, 0.5, 0.5, 1.6); key.position.set(2.5, 6.5, 5); key.target.position.set(0, 1.2, 0); key.castShadow = true; key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -0.0005; scene.add(key, key.target);
 const spots = [[-4, 0x52f6ff], [4, 0xff4fa3]].map(([x, c]) => { const l = new THREE.SpotLight(c, 60, 18, 0.45, 0.7, 1.5); l.position.set(x, 5, -3); l.target.position.set(0, 1.2, 0); scene.add(l, l.target); return l; });
@@ -278,10 +286,22 @@ export class Dancer {
     SLOTS.forEach(s => mech.setInstalled(s, 1)); // 一定要呼叫：天線拿掉、背翼收起這類設定，要在這一步才會真的藏起來
     mech.J.rifle.visible = false; mech.J.shield.visible = false; // 跳舞不拿武器
     buildHands(mech); tuneFinish(mech, look && look.finish); scene.add(mech.root);
+    this.size = 1; this.fxKey = '0,0,0'; this.mats = new Map(); mech.root.traverse(o => { if (o.isMesh && o.material.color && !o.material.transparent && !this.mats.has(o.material)) this.mats.set(o.material, { c: o.material.color.clone(), e: o.material.emissive && o.material.emissive.clone() }); });
+  }
+  // 顏色、亮度、幻影（和 Scratch 的圖像效果同樣的數字：顏色 200 一圈、亮度 −100～100、幻影 0～100）
+  setFx(c, b, g) {
+    c = Math.round(c); b = Math.round(b); g = Math.round(g); const key = `${c},${b},${g}`; if (key === this.fxKey) return; this.fxKey = key; const h = {};
+    for (const [m, o] of this.mats) {
+      m.color.copy(o.c); if (m.emissive) m.emissive.copy(o.e);
+      if (c % 200) { m.color.getHSL(h); m.color.setHSL(((h.h + c / 200) % 1 + 1) % 1, Math.max(h.s, h.l > 0.12 ? 0.5 : h.s), h.l > 0.12 ? Math.max(0.3, Math.min(0.62, h.l)) : h.l); if (m.emissive && (o.e.r || o.e.g || o.e.b)) m.emissive.offsetHSL(c / 200, 0, 0); }
+      if (b) { m.color.lerp(b > 0 ? WHITE : BLACK, Math.abs(b) / 100); if (m.emissive && b < 0) m.emissive.multiplyScalar(1 + b / 100); }
+      const t = g > 0; if (m.transparent !== t) { m.transparent = t; m.needsUpdate = true; } m.opacity = 1 - g / 100;
+    }
+    this.gone = g >= 99;
   }
   apply(dt, pose, legs, gest) {
     this.mech.update(dt); applyPose(this.mech, pose, legs, gest);
-    const r = this.mech.root; r.rotation.y = this.yaw; r.position.set(this.x, this.y + 0.022, this.z); // 模型的腳底比原點低 2.2 公分，墊高才剛好踩在地板上
+    const r = this.mech.root; r.rotation.y = this.yaw; r.scale.setScalar(this.size); if (this.gone) r.visible = false; r.position.set(this.x, this.y + 0.022 * this.size, this.z); // 模型的腳底比原點低 2.2 公分，墊高才剛好踩在地板上
   }
   set visible(v) { this.mech.root.visible = v; }
   dispose() {
@@ -299,7 +319,7 @@ bodyGeo.scale(1.15, 1, 0.75); armGeo.translate(0, 0.21, 0); stickGeo.translate(0
 const darkM = new THREE.MeshLambertMaterial({ color: 0x131a26 }), stickM = new THREE.MeshBasicMaterial({ toneMapped: false });
 const cBody = new THREE.InstancedMesh(bodyGeo, darkM, NC), cHead = new THREE.InstancedMesh(headGeo, darkM, NC), cArm = new THREE.InstancedMesh(armGeo, darkM, NC), cStick = new THREE.InstancedMesh(stickGeo, stickM, NC);
 for (const m of [cBody, cHead, cArm, cStick]) { m.frustumCulled = false; crowdG.add(m); }
-const WHITE = new THREE.Color(0xdfe8f5), _c = new THREE.Color(), _cm = new THREE.Matrix4(), _ce = new THREE.Euler(), _cq = new THREE.Quaternion(), _cp = new THREE.Vector3(), _cs = new THREE.Vector3(1, 1, 1);
+const WHITE = new THREE.Color(0xdfe8f5), BLACK = new THREE.Color(0), _c = new THREE.Color(), _cm = new THREE.Matrix4(), _ce = new THREE.Euler(), _cq = new THREE.Quaternion(), _cp = new THREE.Vector3(), _cs = new THREE.Vector3(1, 1, 1);
 export const crowd = {
   colors: seats.map(() => WHITE.clone()),
   set visible(v) { crowdG.visible = v; }, get visible() { return crowdG.visible; },
@@ -355,7 +375,7 @@ let slow = 16, slowN = 0;
 export function tickStage(dt, time, o) {
   const { pulse = 0, beatF = 0, playing = false } = o;
   ringM.opacity = 0.25 + pulse * 0.6; ring.scale.setScalar(1 + pulse * 0.08); ring.position.x += (focus.x - ring.position.x) * (1 - Math.exp(-dt * 6));
-  edgeM.color.setHSL(playing ? (0.6 + 0.25 * Math.sin(time * 0.7)) % 1 : 0.62, 0.7, 0.35 + pulse * 0.25);
+  edgeM.color.setHSL(theme.hue ?? (playing ? (0.6 + 0.25 * Math.sin(time * 0.7)) % 1 : 0.62), theme.sat, 0.35 + pulse * 0.25);
   key.target.position.x += (focus.x - key.target.position.x) * (1 - Math.exp(-dt * 6)); key.position.x = 2.5 + key.target.position.x * 0.6;
   spots.forEach(s => { s.intensity = 45 + pulse * 60; s.target.position.x = key.target.position.x; });
   lamps.forEach(L => { L.g.rotation.set(0.5 + (playing ? 0.12 * Math.sin(time * 1.3 + L.i) : 0), 0, (playing ? 0.45 : 0.15) * Math.sin(time * (playing ? 1.1 : 0.4) + L.i * 1.2)); L.cone.material.opacity = 0.035 + (playing ? 0.05 + pulse * 0.08 : 0.01); });

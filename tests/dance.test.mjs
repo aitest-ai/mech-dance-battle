@@ -299,3 +299,43 @@ import { footwork, FEET_KINDS } from '../public/js/feet.js';
   }
   console.log('指定動作、全班比賽、跟跳通過', E.map(e => F.level(e.dance)).join(''));
 }
+
+// 12. 原本的 Scratch 積木：走位、造型、分身、背景、說出、音樂、等待直到
+{
+  const { runProject } = await import('../public/js/compile.js'), { build, EXAMPLES, exampleProject } = await import('../public/js/starter.js'), SC = await import('../public/js/stagecraft.js'), T = await import('../public/js/contest.js'), { DEMO_ENTRIES } = await import('../public/js/demo.js'), P = await import('../public/js/pose.js');
+  const slots = [...DEMO_ENTRIES[2].dance.poses.slice(0, 3), null, DEMO_ENTRIES[2].dance.poses[4], null, null, null], song = { id: 'contest', bpm: 100, beats: 32 }, run = make => { const r = runProject(build(make), slots, song); assert.equal(r.error, null); return r; };
+  const N = (b, o, n = {}, x = {}) => b.blk(o, { n, ...x });
+  let r = run(b => b.hat([N(b, 'motion_gotoxy', { X: 100, Y: 50 }), b.wait(2), N(b, 'motion_turnright', { DEGREES: 90 }), N(b, 'motion_movesteps', { STEPS: 60 }), b.wait(2), N(b, 'motion_glidesecstoxy', { SECS: 1.2, X: 900, Y: 0 }), b.pose(1), N(b, 'motion_turnright', { DEGREES: 360 })]));
+  assert.deepEqual(r.dance.mv, [{ t: 0, x: 100, y: 50, r: 180 }, { t: 48, x: 40, y: 50, r: 270 }, { t: 96, d: 48, x: 240, y: 0, r: 270 }, { t: 144, x: 240, y: 0, r: 630 }]); assert.equal(r.dance.cues[0].t, 144); // 面向觀眾右轉 90 度 = 面向舞台左邊；滑行會佔用時間；轉 360 度是真的一圈
+  // 兩段程式同時改位置：照時間合起來，不會互相蓋掉
+  r = run(b => { b.hat([b.repeat(4, [N(b, 'motion_changexby', { DX: 10 }), b.wait(2)])]); b.hat([b.wait(1), N(b, 'motion_changeyby', { DY: 30 })]); }); assert.deepEqual(r.dance.mv.map(m => [m.t, m.x, m.y]), [[0, 10, 0], [24, 10, 30], [48, 20, 30], [96, 30, 30], [144, 40, 30]]);
+  // 讀數與等待直到、計時器、碰到邊緣反彈
+  r = run(b => b.hat([N(b, 'motion_setx', { X: 70 }), b.set('a', b.blk('motion_xposition')), b.blk('control_wait_until', { c: b.op('gt', b.beat(), 4.9) }), b.pose(b.op('subtract', b.v('a'), 69)), b.waitSec(1.2), b.set('t', b.blk('sensing_timer')), N(b, 'motion_pointindirection', { DIRECTION: 90 }), N(b, 'motion_movesteps', { STEPS: 500 }), b.blk('motion_ifonedgebounce'), b.wait(1), N(b, 'motion_movesteps', { STEPS: 40 })]));
+  assert.equal(r.dance.cues[0].t, 96); assert.equal(r.dance.cues[0].p, 0); assert.equal(r.dance.mv.at(-2).x, 240); assert.equal(r.dance.mv.at(-1).x, 200);
+  assert.ok(run(b => b.hat([b.pose(1), b.blk('control_wait_until', { c: b.op('gt', 1, 2) }), b.pose(2)])).dance.cues.length === 1);
+  // 造型 = 舞步，下一個會跳過空格
+  r = run(b => b.hat([N(b, 'looks_switchcostumeto', {}, { m: { COSTUME: ['looks_costume', 'COSTUME', '舞步 3'] } }), b.wait(1), N(b, 'looks_nextcostume'), b.wait(1), N(b, 'looks_nextcostume')])); assert.deepEqual(r.dance.cues.map(c => r.slotOf[c.p] + 1), [3, 5, 1]);
+  assert.deepEqual(run(b => b.hat([N(b, 'looks_nextcostume')])).dance.cues.length, 1);
+  // 分身：各走各的，收得到廣播，刪除後就停，最多 4 個
+  const mk = b => b.blk('control_create_clone_of', { m: { CLONE_OPTION: ['control_create_clone_of_menu', 'CLONE_OPTION', '_myself_'] } });
+  r = run(b => { b.hat([b.pose(1), b.set('i', 0), b.repeat(3, [b.change('i', 1), mk(b)]), b.wait(4), b.broadcast('go'), b.pose(2)]); b.head('control_start_as_clone', [N(b, 'motion_setx', { X: b.op('multiply', b.v('i'), 50) }), b.wait(8), b.iff(b.op('equals', b.v('i'), 99), [b.pose(1)]), b.blk('control_delete_this_clone'), b.pose(3)]); b.when('go', [b.pose(3), b.wait(1), b.pose(1)]); });
+  assert.equal(r.dance.crew.length, 3); assert.deepEqual(r.dance.crew.map(c => c.mv[0].x), [50, 100, 150]); assert.ok(r.dance.crew.every(c => c.e === 192 && c.cues.length === 3 && c.cues[0].t === 0 && c.cues[1].t === 96)); assert.deepEqual(r.dance.cues.map(c => c.t), [0, 96, 96, 120]);
+  r = run(b => { b.hat([b.pose(1), b.repeat(9, [mk(b)])]); }); assert.equal(r.dance.crew.length, 4); assert.ok(r.warns.some(w => w.includes('最多 4 個分身')));
+  assert.ok(!run(b => { b.hat([b.pose(1), mk(b)]); b.head('control_start_as_clone', [mk(b)]); }).dance.timeout);
+  // 燈光、大螢幕、效果、音樂
+  r = run(b => { b.hat([b.pose(1), b.blk('looks_switchbackdropto', { m: { BACKDROP: ['looks_backdrops', 'BACKDROP', '火焰'] } }), b.blk('looks_sayforsecs', { s: { MESSAGE: '大家好' }, n: { SECS: 1.2 } }), b.blk('looks_nextbackdrop'), b.blk('looks_seteffectto', { f: { EFFECT: 'WHIRL' }, n: { VALUE: 9 } }), b.blk('music_playDrumForBeats', { m: { DRUM: ['music_menu_DRUM', 'DRUM', 2] }, n: { BEATS: 0.5 } }), b.blk('music_playNoteForBeats', { m: { NOTE: ['note', 'NOTE', 64] }, n: { BEATS: 1 } }), b.pose(2)]); b.head('event_whenbackdropswitchesto', [b.fx('煙火')], { BACKDROP: '火焰' }); });
+  assert.deepEqual(r.dance.say, [{ t: 0, s: '大家好' }, { t: 48, s: '' }]); assert.deepEqual(r.dance.bg.map(o => o.k), ['火焰', '海洋']); assert.equal(r.dance.fx.length, 1); assert.deepEqual(r.dance.snd, [{ t: 48, dr: 2 }, { t: 60, n: 64, d: 1, i: 1 }]); assert.equal(r.dance.cues[1].t, 84); assert.ok(r.warns.some(w => w.includes('三種效果')));
+  // 走路：踩著地的腳不滑、永遠有一隻腳在地上、位置和角度連續
+  r = run(b => b.hat([b.pose(1), N(b, 'motion_glidesecstoxy', { SECS: 3, X: 200, Y: -100 }), N(b, 'motion_turnleft', { DEGREES: 360 }), b.wait(4), N(b, 'motion_gotoxy', { X: -200, Y: 100 }), b.wait(2), N(b, 'motion_movesteps', { STEPS: 100 })]));
+  const A = SC.cast(r.dance)[0], world = (o, k, h) => { const f = o.legs[k], c = Math.cos(o.yaw), s = Math.sin(o.yaw), lx = f.x + h, lz = f.z; return [o.x + lx * c + lz * s, o.z - lx * s + lz * c]; }; let prev = null, slide = 0, moved = 0;
+  for (let t = -1; t < 19; t += 1 / 60) {
+    const o = SC.actorAt(A, t); assert.ok(Math.min(o.legs.L.y, o.legs.R.y) < 1e-6, '有一隻腳踩地'); assert.ok(Math.abs(o.legs.L.x) < 0.5 && Math.abs(o.legs.L.z) < 0.5, `步伐 ${t}`);
+    if (prev) { assert.ok(Math.hypot(o.x - prev.x, o.z - prev.z) < 0.06); moved += Math.hypot(o.x - prev.x, o.z - prev.z); slide += Math.min(...['L', 'R'].map((k, i) => { const a = world(o, k, i ? 0.17 : -0.17), b = world(prev, k, i ? 0.17 : -0.17); return Math.hypot(a[0] - b[0], a[1] - b[1]); })); } prev = o;
+  }
+  assert.ok(moved > 5 && slide < moved * 0.12, `滑步 ${slide.toFixed(2)} / ${moved.toFixed(2)}`);
+  // 範例都跑得動；存成檔案再讀回來一樣；亂填的資料會被清掉
+  EXAMPLES.forEach((x, i) => { const d = runProject(exampleProject(i), slots, song), e = { mech: '範例', title: x.name.slice(0, 10), dance: d.dance }; assert.equal(d.error, null, x.name); assert.deepEqual([...d.warns], [], x.name); assert.ok(d.dance.cues.length || d.dance.crew, x.name); const back = T.readEntry(JSON.parse(JSON.stringify(T.packEntry(e)))).dance; for (const k of ['mv', 'crew', 'say', 'bg', 'snd', 'sz', 'ef']) assert.deepEqual(k === 'crew' ? (back[k] || []).map(c => [c.t, c.mv, c.cues]) : back[k], k === 'crew' ? (d.dance[k] || []).map(c => [c.t, c.mv, c.cues]) : d.dance[k], x.name + k); for (const a of SC.cast(d.dance)) for (let t = 0; t < 19; t += 0.5) { const o = SC.actorAt(a, t); assert.ok([o.x, o.z, o.yaw, o.size, o.g].every(Number.isFinite)); } console.log(x.name, scoreDance(d.dance).auto, JSON.stringify(d.dance).length); });
+  const bad = T.readEntry({ ...T.packEntry(DEMO_ENTRIES[0]), dance: { ...DEMO_ENTRIES[0].dance, mv: [{ t: 0, x: 1e9, y: 'q', r: NaN }, null, 5], say: [{ t: 0, s: 'x'.repeat(500) }], bg: [{ t: 0, k: '<img>' }], snd: [{ t: 0, n: 9e9, d: 9e9 }, { t: 0, k: 'x' }], crew: Array(20).fill({ t: 0, s0: {}, cues: [{ t: 0, p: 99 }] }) } }).dance;
+  assert.deepEqual(bad.mv, [{ t: 0, x: 240, y: 0, r: 180 }]); assert.equal(bad.say[0].s.length, 12); assert.ok(!bad.bg); assert.deepEqual(bad.snd, [{ t: 0, n: 130, d: 16, i: 1 }]); assert.equal(bad.crew.length, 4); assert.equal(bad.crew[0].cues.length, 0);
+  console.log('原本的 Scratch 積木通過');
+}

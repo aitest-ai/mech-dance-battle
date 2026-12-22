@@ -135,3 +135,7 @@ body.big #ctl .btn.ghost{background:#0e131b;border-color:#8a9bb0}
   #fPanel{left:0;right:0;width:auto;top:46dvh;bottom:0;padding:12px 14px 0}#fCam{left:10px;top:58px;width:38vw}#fTop{right:14px;top:54px}#fTop b{font-size:48px}#fSay{font-size:50px;left:14px}#fEnd{left:3vw;width:94vw;top:auto;bottom:14px;transform:none;padding:16px}
 }
 .row .stars{flex:none}#fTop span{font:700 26px/1.2 var(--hud)}
+
+/* 編舞頁的範例 */
+#exBar{position:absolute;right:14px;top:10px;z-index:30;display:flex;gap:8px}#exBar .btn{min-height:40px;padding:0 14px;font-size:14px}#exBar select{min-height:40px;padding:0 10px;background:#0e131b;color:var(--ink);border:1px solid var(--line);font-size:14px}#exBar [hidden]{display:none}
+body.big #setBox{display:none}

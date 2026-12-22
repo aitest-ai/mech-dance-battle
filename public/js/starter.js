@@ -37,9 +37,17 @@ export function build(make) {
     set: (name, v) => { const k = B('data_setvariableto', { fields: { VARIABLE: varRef(name) } }); const c = val(v); if (c) { blocks[k].inputs.VALUE = [3, c, [10, '0']]; blocks[c].parent = k; } else blocks[k].inputs.VALUE = [1, [10, String(v)]]; return k; },
     change: (name, v) => num(B('data_changevariableby', { fields: { VARIABLE: varRef(name) } }), 'VALUE', v),
     v: name => B('data_variable', { fields: { VARIABLE: varRef(name) } }),
-    op: (opcode, a, c) => { const k = B('operator_' + opcode), [x, z] = /gt|lt|equals/.test(opcode) ? ['OPERAND1', 'OPERAND2'] : ['NUM1', 'NUM2']; num(k, x, a); num(k, z, c); return k; },
+    op: (opcode, a, c) => { const k = B('operator_' + opcode), [x, z] = /^(gt|lt|equals)$/.test(opcode) ? ['OPERAND1', 'OPERAND2'] : ['NUM1', 'NUM2']; num(k, x, a); num(k, z, c); return k; },
     beat: () => B('dance_beat'), beats: () => B('dance_beats'), bpm: () => B('dance_bpm'),
     broadcast: (name, wait) => { const k = B(wait ? 'event_broadcastandwait' : 'event_broadcast'); blocks[k].inputs.BROADCAST_INPUT = [1, [11, ...msg(name)]]; return k; },
+    // 任何積木：n = 數字輸入、s = 文字輸入、m = 下拉選單輸入 { 輸入名: [選單積木, 欄位, 值] }、f = 欄位、c = 條件、sub = 裡面的積木
+    blk: (opcode, { n: ns = {}, s = {}, m = {}, f = {}, c, sub: inner } = {}) => {
+      const k = B(opcode, { fields: Object.fromEntries(Object.entries(f).map(([a, v]) => [a, [v, null]])) });
+      for (const [a, v] of Object.entries(ns)) num(k, a, v); for (const [a, v] of Object.entries(s)) { const r = val(v); if (r) { blocks[k].inputs[a] = [3, r, [10, '']]; blocks[r].parent = k; } else blocks[k].inputs[a] = [1, [10, String(v)]]; }
+      for (const [a, [op, fd, v]] of Object.entries(m)) { const x = B(op, { fields: { [fd]: [String(v), null] } }); blocks[x].shadow = true; blocks[x].parent = k; blocks[k].inputs[a] = [1, x]; }
+      if (c) { blocks[k].inputs.CONDITION = [2, c]; blocks[c].parent = k; } return inner ? sub(k, 'SUBSTACK', inner) : k;
+    },
+    head: (opcode, ids, f = {}) => top(B(opcode, { fields: Object.fromEntries(Object.entries(f).map(([a, v]) => [a, [v, null]])) }), ids),
     stop: () => B('control_stop', { fields: { STOP_OPTION: ['this script', null] }, mutation: { tagName: 'mutation', children: [], hasnext: 'false' } }),
   };
   make(b);
@@ -49,7 +57,7 @@ export function build(make) {
       { isStage: true, name: 'Stage', variables: vars, lists: {}, broadcasts, blocks: {}, comments: {}, currentCostume: 0, costumes: [BLANK], sounds: [], volume: 100, layerOrder: 0, tempo: 60, videoTransparency: 50, videoState: 'off', textToSpeechLanguage: null },
       { isStage: false, name: '機甲', variables: {}, lists: {}, broadcasts: {}, blocks, comments: {}, currentCostume: 0, costumes: [{ ...BLANK, rotationCenterX: 0, rotationCenterY: 0 }], sounds: [], volume: 100, layerOrder: 1, visible: true, x: 0, y: 0, size: 100, direction: 90, draggable: false, rotationStyle: 'all around' },
     ],
-    monitors: [], extensions: ['dance', 'mechlook'], meta: { semver: '3.0.0', vm: '0.2.0', agent: 'scratch-mech-lab-dance' },
+    monitors: [], extensions: ['dance', 'mechlook', 'music'], meta: { semver: '3.0.0', vm: '0.2.0', agent: 'scratch-mech-lab-dance' },
   };
 }
 
@@ -58,3 +66,29 @@ export const starterProject = () => build(b => {
   b.hat([b.repeat(4, [b.pose(1), b.wait(1), b.pose(2), b.wait(1)])]);
   b.paint([b.color('主裝甲', '#c9d2dc'), b.color('配色', '#d63f7d'), b.color('光芒', '#52f6ff')]);
 });
+
+/* ---------------- 範例：原本的 Scratch 積木在舞台上能做什麼 ---------------- */
+const cos = (b, n) => b.blk('looks_switchcostumeto', { m: { COSTUME: ['looks_costume', 'COSTUME', `舞步 ${n}`] } }), next = b => b.blk('looks_nextcostume');
+const glide = (b, s, x, y) => b.blk('motion_glidesecstoxy', { n: { SECS: s, X: x, Y: y } }), at = (b, x, y) => b.blk('motion_gotoxy', { n: { X: x, Y: y } });
+const bg = (b, k) => b.blk('looks_switchbackdropto', { m: { BACKDROP: ['looks_backdrops', 'BACKDROP', k] } }), say = (b, t, s) => s ? b.blk('looks_sayforsecs', { s: { MESSAGE: t }, n: { SECS: s } }) : b.blk('looks_say', { s: { MESSAGE: t } });
+const note = (b, n, d) => b.blk('music_playNoteForBeats', { m: { NOTE: ['note', 'NOTE', n] }, n: { BEATS: d } }), eff = (b, k, v) => b.blk('looks_changeeffectby', { f: { EFFECT: k }, n: { CHANGE: v } });
+export const EXAMPLES = [
+  { name: '走位和轉圈', make: b => {
+    b.hat([at(b, -120, 0), b.repeat(4, [next(b), b.wait(1)]), glide(b, 2.4, 120, 0), b.repeat(4, [next(b), b.wait(1)]), glide(b, 1.2, 0, -80), b.blk('motion_turnright', { n: { DEGREES: 360 } }), b.wait(2), cos(b, 1)]);
+  } },
+  { name: '分身伴舞', make: b => {
+    b.hat([b.set('位置', -150), b.repeat(2, [b.blk('control_create_clone_of', { m: { CLONE_OPTION: ['control_create_clone_of_menu', 'CLONE_OPTION', '_myself_'] } }), b.change('位置', 300)]), b.broadcast('一起跳')]);
+    b.head('control_start_as_clone', [glide(b, 1.2, b.v('位置'), 40)]);
+    b.when('一起跳', [b.wait(4), b.forever([next(b), b.wait(1)])]);
+  } },
+  { name: '自己配樂', make: b => {
+    b.hat([b.repeat(4, [cos(b, 1), b.wait(2), cos(b, 2), b.wait(2)])]);
+    b.hat([b.blk('music_setInstrument', { m: { INSTRUMENT: ['music_menu_INSTRUMENT', 'INSTRUMENT', 17] } }), b.repeat(4, [note(b, 69, 0.5), note(b, 72, 0.5), note(b, 76, 1), note(b, 74, 0.5), note(b, 72, 0.5), note(b, 69, 1)])]);
+    b.hat([b.forever([b.wait(3), b.blk('sound_play', { m: { SOUND_MENU: ['sound_sounds_menu', 'SOUND_MENU', '拍手'] } }), b.wait(1)])]);
+  } },
+  { name: '燈光和大螢幕', make: b => {
+    b.hat([bg(b, '海洋'), say(b, '準備好了嗎', 1.2), b.repeat(4, [next(b), b.wait(1)]), bg(b, '火焰'), b.blk('looks_setsizeto', { n: { SIZE: 125 } }), say(b, '最後一段'), b.repeat(4, [next(b), b.wait(1), eff(b, 'COLOR', 50)]), b.blk('looks_setsizeto', { n: { SIZE: 100 } }), cos(b, 1)]);
+    b.head('event_whenbackdropswitchesto', [b.fx('煙火')], { BACKDROP: '火焰' });
+  } },
+];
+export const exampleProject = i => build(EXAMPLES[i].make);
