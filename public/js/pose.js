@@ -5,6 +5,7 @@
 //   lb / rb   左、右前臂的方向（從手肘指向手腕），單位向量 [x, y, z]
 //   lean      上半身左右傾斜（度），正數 = 往學生自己的左手邊
 //   head      頭相對上半身左右歪（度），正數 = 往學生自己的左手邊
+//   lg        （可以沒有）腿：{ d 蹲低幾公尺, l / r: [往旁邊, 抬高, 往前] 腳離站好的位置幾公尺, w 0～1 }。有拍到全身才會有；沒有就由「腳步」那一軌決定
 //
 // 座標是「機甲的身體」：x = 畫面右邊，y = 上，z = 往前（朝向看機甲的人）。
 // l / r 指的是「學生自己」的左手、右手。機甲面對學生，像照鏡子：學生舉左手，畫面左邊那隻機甲手臂（shL）跟著舉。
@@ -65,6 +66,26 @@ export function fixBody(p) {
   return o;
 }
 
+/* ---------------- 腿 ---------------- */
+// 規則：至少一隻腳踩在地上（抬高 = 0）。所以每次算完都把比較低的那隻腳當成地面
+export const LEG_LIMIT = Object.freeze({ x: 0.36, y: 0.5, z: 0.5, back: 0.3, dip: 0.3 });
+const near0 = (v, d) => Math.abs(v) < d ? 0 : v - Math.sign(v) * d * 0.5;
+const r2 = v => Math.round(v * 100) / 100;
+export function normLegs(g) {
+  if (!g || !Array.isArray(g.l) || !Array.isArray(g.r)) return null;
+  const M = LEG_LIMIT, w = g.w == null ? 1 : clamp(+g.w || 0, [0, 1]); if (w < 0.02) return null;
+  const f = v => [clamp(+v[0] || 0, [-M.x, M.x]), clamp(+v[1] || 0, [0, M.y]), clamp(+v[2] || 0, [-M.back, M.z])], l = f(g.l), r = f(g.r), low = Math.min(l[1], r[1]);
+  l[1] -= low; r[1] -= low; return { d: r2(clamp(+g.d || 0, [0, M.dip])), l: l.map(r2), r: r.map(r2), w: r2(w) };
+}
+const lerpLegs = (a, b, t) => {
+  if (!a && !b) return null; const A = a || { ...b, w: 0 }, B = b || { ...a, w: 0 }, m = (x, y) => x + (y - x) * t, v = (x, y) => x.map((q, i) => m(q, y[i])), l = v(A.l, B.l), r = v(A.r, B.r), low = Math.min(l[1], r[1]);
+  const w = m(A.w ?? 1, B.w ?? 1); if (w < 0.02) return null;
+  l[1] -= low; r[1] -= low; return { d: m(A.d, B.d), l, r, w };
+};
+const NO_LEGS = { d: 0, l: [0, 0, 0], r: [0, 0, 0] };
+const legMove = (a, b) => { if (!a && !b) return 0; const A = a || NO_LEGS, B = b || NO_LEGS; return Math.max(len(sub(A.l, B.l)), len(sub(A.r, B.r)), Math.abs(A.d - B.d)); }; // 腳移動最多的那一段，幾公尺
+export const armsOnly = p => { const { lg, ...o } = p; return o; };
+
 /* ---------------- 正規化、差異、內插 ---------------- */
 const fromAngles = (side, up, bend) => [[side * Math.sin(rad(up)), -Math.cos(rad(up)), 0], [side * Math.sin(rad(up + bend)), -Math.cos(rad(up + bend)), 0]];
 // 任何格式（PoseV2、舊的 PoseV1、缺欄位）→ 乾淨的 PoseV2：單位向量、取三位小數、不穿過身體
@@ -77,6 +98,7 @@ export function normPose(p) {
   } else for (const k of ARMS) o[k] = unit(Array.isArray(p[k]) && p[k].length === 3 ? p[k].map(Number) : REST_RAW[k]);
   o.lean = Math.round(clamp(+p.lean || 0, LIMITS.lean)); o.head = Math.round(clamp(+p.head || 0, LIMITS.head));
   const f = fixBody(o); for (const k of ARMS) f[k] = r3(f[k]);
+  const lg = normLegs(p.lg); if (lg) f.lg = lg;
   return f;
 }
 export const clampPose = normPose;
@@ -86,7 +108,7 @@ export const REST = Object.freeze(normPose(REST_RAW)); // 預備姿勢：手自�
 export function poseDistance(a, b) {
   let s = 0; for (const k of ARMS) s += DIST_W[k] * angleBetween(a[k], b[k]);
   s += DIST_W.lean * Math.abs(a.lean - b.lean) + DIST_W.head * Math.abs(a.head - b.head);
-  return s / W_SUM;
+  return s / W_SUM + 82 * legMove(a.lg, b.lg); // 一隻腳移動 30 公分 = 25 度，剛好算不同的舞步
 }
 // 相似度 0～1（指定動作回合用）
 export const poseSimilarity = (a, b) => Math.max(0, 1 - poseDistance(a, b) / 120);
@@ -99,7 +121,7 @@ export function maxJointDelta(a, b) {
     const ua = a[s + 'a'], fa = a[s + 'b'], ub = b[s + 'a'], fb = b[s + 'b'];
     m = Math.max(m, angleBetween(ua, ub), Math.abs(angleBetween(ua, fa) - angleBetween(ub, fb)), 0.6 * angleBetween(fa, fb));
   }
-  return Math.max(m, 2 * Math.abs(a.lean - b.lean), 2 * Math.abs(a.head - b.head));
+  return Math.max(m, 100 * legMove(a.lg, b.lg), 2 * Math.abs(a.lean - b.lean), 2 * Math.abs(a.head - b.head));
 }
 
 // 方向用球面內插（不會變短），角度用直線內插
@@ -112,7 +134,7 @@ function slerp(a, b, t) {
 }
 export function lerpPose(a, b, t) {
   const o = {}; for (const k of ARMS) o[k] = slerp(a[k], b[k], t);
-  o.lean = a.lean + (b.lean - a.lean) * t; o.head = a.head + (b.head - a.head) * t; return o;
+  o.lean = a.lean + (b.lean - a.lean) * t; o.head = a.head + (b.head - a.head) * t; const lg = lerpLegs(a.lg, b.lg, t); if (lg) o.lg = lg; return o;
 }
 export const smoothPose = (prev, next, k = 0.4) => lerpPose(prev, next, k);
 
@@ -146,12 +168,28 @@ export function fromLandmarks(lm, aspect = 4 / 3, prev = REST, wl = null) {
   };
   ok.l = arm(11, 13, 15, 'l');
   ok.r = arm(12, 14, 16, 'r');
+  const lg = wl && legsFrom(lm, P, L, F); ok.legs = !!lg; if (lg) out.lg = lg; else delete out.lg;
   return { pose: normPose(out), ok };
+}
+
+// 腿：要拍到整個人（兩隻腳踝都在畫面裡，而且上到下是髖、膝、踝）才算，不然辨識會亂猜
+const LEG_H = 0.96; // 機甲髖到腳踝的長度
+function legsFrom(lm, P, L, F) {
+  for (const i of [23, 24, 25, 26, 27, 28]) if ((lm[i].visibility ?? 1) < 0.6 || lm[i].y > 0.99 || lm[i].y < 0.01) return null;
+  const hipY = (lm[23].y + lm[24].y) / 2, foot = Math.max(lm[27].y, lm[28].y), sh = (lm[11].y + lm[12].y) / 2; if (foot - hipY < 0.6 * (hipY - sh)) return null; // 坐著或只拍到上半身
+  const seg = (h, k, a) => len(sub(P(k), P(h))) + len(sub(P(a), P(k))), size = (seg(23, 25, 27) + seg(24, 26, 28)) / 2; if (!(size > 0.2)) return null;
+  const Lh = unit([L[0], 0, L[2]], [1, 0, 0]), Fh = unit([F[0], 0, F[2]], [0, 0, -1]), k = LEG_H / size;
+  const one = (hip, ank) => { const d = sub(P(ank), P(hip)); return [-dot(d, Lh) * k, d[1] * k, dot(d, Fh) * k]; }; // [往旁邊, 往下多長, 往前]
+  const l = one(23, 27), r = one(24, 28), down = Math.max(l[1], r[1]);
+  const f = v => [near0(v[0], 0.05), near0(down - v[1], 0.06), near0(v[2] * 0.8, 0.1)];
+  return normLegs({ d: near0(LEG_H - down, 0.05), l: f(l), r: f(r) });
 }
 
 // 一組姿勢取平均（「記住」時用最後幾幀平均，比較穩）
 export function averagePose(list) {
   const o = {}; for (const k of ARMS) o[k] = unit(list.reduce((s, p) => add(s, p[k]), [0, 0, 0]));
   o.lean = list.reduce((s, p) => s + p.lean, 0) / list.length; o.head = list.reduce((s, p) => s + p.head, 0) / list.length;
+  const g = list.map(p => p.lg).filter(Boolean); // 一半以上的畫面看得到腿才算
+  if (g.length * 2 > list.length) { const m = f => g.reduce((s, x) => s + f(x), 0) / g.length; o.lg = { d: m(x => x.d), l: [0, 1, 2].map(i => m(x => x.l[i])), r: [0, 1, 2].map(i => m(x => x.r[i])) }; }
   return normPose(o);
 }

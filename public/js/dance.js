@@ -9,6 +9,9 @@ import { RULES, SHOW, scoreDance, poseAt, gestAt } from './score.js';
 import { RELAX, CURL_CAL, FINGERS, THUMB, rawCurls, readHand, toPixels, handSize, normGest, gestDistance, lerpGest, averageGest, aim, fingerAngles, thumbDirs, handPoints, nextMode } from './hand.js';
 import { normItem, itemDistance, sample, clipBeats, first, motion, makeClip } from './clip.js';
 import { footwork } from './feet.js';
+import { drawFigure, drawGest } from './figure.js';
+import * as FOLLOW_ from './followui.js';
+import { setScore } from './contest.js';
 import { runProject } from './compile.js';
 import { starterProject } from './starter.js';
 import { SONGS, songById } from './songs.js';
@@ -72,35 +75,13 @@ stage.addEventListener('pointerup', endDrag); stage.addEventListener('pointercan
 
 const feetAt = (dance, tick) => { let f = 'bounce'; for (const c of dance.feet || []) { if (c.t <= tick) f = c.f; else break; } return f; };
 
-/* ---------------- 小人圖 ---------------- */
-function drawFigure(cv, p, color) {
-  const g = cv.getContext('2d'), W = cv.width, H = cv.height, u = W / 100;
-  g.clearRect(0, 0, W, H); if (!p) { g.strokeStyle = '#2a3646'; g.setLineDash([4 * u, 4 * u]); g.lineWidth = 1.5 * u; g.strokeRect(22 * u, 14 * u, 56 * u, 72 * u); g.setLineDash([]); return; }
-  g.save(); g.translate(50 * u, 78 * u); g.rotate(-rad(p.lean)); g.lineCap = 'round'; g.lineJoin = 'round';
-  g.strokeStyle = '#8a9bb0'; g.lineWidth = 5 * u; g.beginPath(); g.moveTo(-9 * u, 0); g.lineTo(-13 * u, -34 * u); g.lineTo(13 * u, -34 * u); g.lineTo(9 * u, 0); g.closePath(); g.stroke();
-  g.save(); g.translate(0, -34 * u); g.rotate(-rad(p.head)); g.beginPath(); g.arc(0, -11 * u, 7 * u, 0, 7); g.stroke(); g.restore();
-  p = normPose(p); const L = 19 * u;
-  for (const [sx, a, b] of [[-1, p.la, p.lb], [1, p.ra, p.rb]]) {
-    const x0 = sx * 13 * u, y0 = -34 * u, x1 = x0 + a[0] * L, y1 = y0 - a[1] * L, x2 = x1 + b[0] * L, y2 = y1 - b[1] * L;
-    const z = (a[2] + b[2]) / 2;
-    g.globalAlpha = z < -0.3 ? 0.45 : 1; g.strokeStyle = color;
-    g.lineWidth = 6 * u * (1 + Math.max(0, a[2]) * 0.4); g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
-    g.lineWidth = 6 * u * (1 + Math.max(0, b[2]) * 0.5); g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
-    g.globalAlpha = 1; g.fillStyle = color; g.beginPath(); g.arc(x2, y2, 4 * u * (1 + Math.max(0, b[2]) * 0.8), 0, 7); g.fill(); // 手往前伸，拳頭畫大一點
-  }
-  g.restore();
-}
-// 手勢小圖：畫出兩隻手的手指骨架
-function drawGest(cv, g, color) {
-  const x = cv.getContext('2d'), W = cv.width, H = cv.height, u = W / 100; x.clearRect(0, 0, W, H); if (!g) return drawFigure(cv, null);
-  x.lineCap = x.lineJoin = 'round';
-  for (const k of ['l', 'r']) {
-    const h = g[k], cx = (k === 'l' ? 26 : 74) * u, cy = 74 * u, z = 215 * u; if (!h) continue;
-    const P = handPoints(h, k), T = p => [cx + p[0] * z, cy - p[1] * z], line = pts => { x.beginPath(); pts.forEach((p, i) => x[i ? 'lineTo' : 'moveTo'](...T(p))); x.stroke(); };
-    const back = h.n[2] < 0; const palm = () => { x.fillStyle = back ? '#5d6b7d' : '#8a9bb0'; x.beginPath(); P.palm.forEach((p, i) => x[i ? 'lineTo' : 'moveTo'](...T(p))); x.closePath(); x.fill(); };
-    const fingers = () => P.fingers.forEach((pts, i) => { x.strokeStyle = '#07090d'; x.lineWidth = 7.5 * u; line(pts); x.strokeStyle = color; x.globalAlpha = h.c[i] > 0.5 ? 0.6 : 1; x.lineWidth = 5 * u; line(pts); x.globalAlpha = 1; });
-    if (back) { fingers(); palm(); } else { palm(); fingers(); }
-  }
+/* ---------------- 這一屆的指定動作（用比賽曲時顯示在舞台下面） ---------------- */
+const setCv = [0, 1, 2].map(i => $('set' + i));
+function renderSet() {
+  const on = S.loaded && S.song === 'contest'; $('setBox').hidden = !on; if (!on) return;
+  const T = SHOW_.targets(), c = S.compiled, ok = c && !c.error && c.dance && (c.dance.cues.length || (c.dance.hcues || []).length), r = ok ? setScore(scoreDance(c.dance), c.dance, T.poses) : null;
+  $('setName').textContent = `第 ${T.round} 屆指定動作`; $('setPt').textContent = r ? `${r.score} / 15` : '';
+  T.poses.forEach((p, i) => { const hit = r && r.hits[i].like >= 0.8; drawFigure(setCv[i], p, hit ? '#4dff9a' : '#ffb020'); setCv[i].classList.toggle('hit', !!hit); setCv[i].setAttribute('aria-label', hit ? `指定動作 ${i + 1}，做到了` : `指定動作 ${i + 1}`); });
 }
 const hint = (t, warn) => { $('hint').textContent = t; $('hint').classList.toggle('warn', !!warn); };
 
@@ -172,7 +153,7 @@ const slotsForCompile = () => S.slots.map((p, i) => i < U().slots ? p : null);
 function compileNow() { const u = U(); S.compiled = runProject(currentProject(), slotsForCompile(), song(), { feet: u.feet, fx: u.fx, cap: u.slots }, S.gslots.map((g, i) => i < u.slots ? g : null)); syncLook(); return S.compiled; }
 const cueCount = c => c.dance.cues.length + (c.dance.hcues || []).length;
 let compT = 0;
-function recompile() { clearTimeout(compT); compT = setTimeout(() => { if (S.playing) return; compileNow(); S.result = null; renderTimeline(); renderMsg(); $('score').classList.remove('on'); $('legend').classList.remove('on'); }, 250); }
+function recompile() { clearTimeout(compT); compT = setTimeout(() => { if (S.playing) return; compileNow(); S.result = null; renderTimeline(); renderMsg(); renderSet(); $('score').classList.remove('on'); $('legend').classList.remove('on'); }, 250); }
 function renderMsg(extra) {
   const c = S.compiled, lines = [];
   if (c && c.error) lines.push(c.error); else if (c) { lines.push(...c.warns); if (!cueCount(c)) lines.push('程式裡還沒有排到任何舞步。'); }
@@ -238,11 +219,11 @@ function endPlay(done) {
 // 參賽：取舞名和機甲名字，存下這一版的舞
 function openEnter(dance) {
   const dlg = $('enterDlg'), old = store.get('dance.entry.v1', null);
-  $('enMech').value = (dance.look && dance.look.name) || (old && old.mech) || ''; $('enTitle').value = (old && old.title) || ''; dlg.showModal();
+  $('enMech').value = (dance.look && dance.look.name) || (old && old.mech) || ''; $('enTitle').value = (old && old.title) || ''; $('enSeat').value = (old && old.seat) || ''; dlg.showModal();
   $('enterForm').onsubmit = e => {
     e.preventDefault(); const mech = $('enMech').value.trim().slice(0, 8), title = $('enTitle').value.trim().slice(0, 10); if (!mech || !title) return;
-    store.set('dance.entry.v1', { mech, title, dance: { ...dance, look: { ...(dance.look || {}), name: mech } } }); dlg.close();
-    SHOW_.reload(); SHOW_.resetContest(1); location.hash = 'contest';
+    store.set('dance.entry.v1', { mech, title, seat: $('enSeat').value.trim().slice(0, 8), dance: { ...dance, look: { ...(dance.look || {}), name: mech } } }); dlg.close();
+    SHOW_.leaveClass(); SHOW_.reload(); SHOW_.resetContest(1); location.hash = 'contest';
   };
 }
 $('enCancel').onclick = () => $('enterDlg').close();
@@ -272,17 +253,17 @@ function setTab(tab) {
 // 三個地方：首頁（#home）、練習（#teach、#code）、比賽（#contest）
 S.scr = 'studio';
 function route() {
-  const h = location.hash.slice(1), scr = h === 'teach' || h === 'code' ? 'studio' : h === 'contest' ? 'contest' : 'home';
+  const h = location.hash.slice(1), scr = h === 'teach' || h === 'code' ? 'studio' : h === 'contest' || h === 'follow' ? h : 'home';
   if (S.playing) endPlay(false); if (S.big) $('big').click();
-  if (S.scr !== 'studio' && S.loaded) SHOW_.leave();
-  S.scr = scr; document.body.dataset.scr = scr; $('tabContest').setAttribute('aria-selected', scr === 'contest');
+  if (S.scr === 'follow') FOLLOW_.close(); if (S.scr !== 'studio' && S.loaded) SHOW_.leave();
+  S.scr = scr; document.body.dataset.scr = scr; $('tabContest').setAttribute('aria-selected', scr === 'contest'); $('tabFollow').setAttribute('aria-selected', scr === 'follow');
   if (scr === 'studio') { if (me) me.visible = true; setTab(h); } else { $('tabTeach').setAttribute('aria-selected', false); $('tabCode').setAttribute('aria-selected', false); }
   if (!S.loaded) return;
-  if (scr !== 'studio') { if (me) me.visible = false; if (scr === 'home') SHOW_.openHome(); else SHOW_.openContest(); }
+  if (scr !== 'studio') { if (me) me.visible = false; if (scr === 'home') SHOW_.openHome(); else if (scr === 'follow') FOLLOW_.open(); else SHOW_.openContest(); } else renderSet();
   resize();
 }
 addEventListener('hashchange', route);
-$('tabTeach').onclick = () => { location.hash = 'teach'; }; $('tabCode').onclick = () => { location.hash = 'code'; }; $('tabContest').onclick = () => { if (S.scr === 'contest') SHOW_.openContest(); else location.hash = 'contest'; };
+$('tabTeach').onclick = () => { location.hash = 'teach'; }; $('tabCode').onclick = () => { location.hash = 'code'; }; $('tabFollow').onclick = () => { if (S.scr === 'follow') { FOLLOW_.close(); FOLLOW_.open(); } else location.hash = 'follow'; }; $('tabContest').onclick = () => { if (S.scr === 'contest') SHOW_.openContest(); else location.hash = 'contest'; };
 addEventListener('pagehide', () => { if (S.edReady) store.set('dance.project.v1', JSON.parse(ED.projectJSON())); });
 
 /* ---------------- 鏡頭與姿勢辨識（影像只在這台電腦裡處理，不會上傳） ---------------- */
@@ -310,6 +291,9 @@ overlay.classList.toggle('mirror', S.cam.mirror);
 $('camSel').onchange = async e => { S.cam.id = e.target.value; saveCam(); try { await openStream(); recalibrate(); } catch (x) { console.warn(x); hint('這個鏡頭打不開，換另一個試試。', true); } };
 $('camRot').onclick = () => { S.cam.rot = (S.cam.rot + 90) % 360; saveCam(); };
 $('camFlip').onclick = () => { S.cam.mirror = !S.cam.mirror; saveCam(); };
+S.legs = store.get('dance.legs.v1', true);
+function renderLegs() { $('camLegs').textContent = S.legs ? '腿也一起記' : '只記上半身'; $('camLegs').setAttribute('aria-pressed', S.legs); }
+$('camLegs').onclick = () => { S.legs = !S.legs; store.set('dance.legs.v1', S.legs); renderLegs(); }; renderLegs();
 async function startCamera() {
   const msg = $('camMsg'); msg.innerHTML = '<p>正在打開鏡頭</p>';
   try {
@@ -334,9 +318,9 @@ async function startCamera() {
     if (!landmarker) landmarker = await make(PoseLandmarker, 'pose', { numPoses: 1 });
     if (!hander) hander = await make(HandLandmarker, 'hand', { numHands: 2 });
     S.mpSource = local ? 'local' : 'cdn'; S.camReady = true;
-    msg.style.display = 'none'; $('camBar').hidden = false; recalibrate();
+    msg.style.display = 'none'; $('camBar').hidden = false; recalibrate(); return true;
   } catch (e) {
-    console.warn(e);
+    console.warn(e); S.camErr = e && e.name === 'NotAllowedError' ? '鏡頭沒有打開。請在網址列旁邊允許使用鏡頭，再按一次。' : '鏡頭或姿勢辨識沒有啟動成功，再試一次。';
     msg.innerHTML = `<p>${e && e.name === 'NotAllowedError' ? '鏡頭沒有打開。請在網址列旁邊允許使用鏡頭，再按一次。' : '鏡頭或姿勢辨識沒有啟動成功。'}</p><button class="btn hot" id="camOn">再試一次</button><button class="btn ghost" id="demo">用示範舞步</button>`;
     bindCamButtons();
   }
@@ -432,29 +416,32 @@ function renderMode() {
 for (const k of ['auto', 'body', 'hand']) $('md_' + k).onclick = () => { if (rec) return; S.modePref = k; if (k !== 'auto') setMode(k); else renderMode(); };
 renderMode();
 
-const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16]];
+const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16]], LEG_BONES = [[11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28]];
 const HBONES = [[0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [5, 9, 10, 11, 12], [9, 13, 14, 15, 16], [13, 17, 18, 19, 20], [0, 17]];
 let lastVideoT = -1, lastProbe = 0, bodySeen = false, upside = 0, upHint = false;
 function track(now) {
-  if (!hander || S.scr !== 'studio' || S.tab !== 'teach' || S.playing || video.readyState < 2 || video.currentTime === lastVideoT) return; // 只在教舞步時辨識，省電腦的力氣
+  const follow = S.scr === 'follow' && FOLLOW_.watching();
+  if (!hander || !(follow || (S.scr === 'studio' && S.tab === 'teach')) || S.playing || video.readyState < 2 || video.currentTime === lastVideoT) return; // 只在教舞步時辨識，省電腦的力氣
   lastVideoT = video.currentTime; drawFeed(); if (rec && now >= rec.at) rec.frames++;
   const g = overlay.getContext('2d'), W = overlay.width, H = overlay.height; g.drawImage(feed, 0, 0); g.lineCap = g.lineJoin = 'round'; g.lineWidth = W / 110;
   // 兩套辨識不同時全速跑：上半身模式時，手只每 0.4 秒看一次（用來判斷要不要切換）
-  let hr = null; if (S.mode === 'hand' || (S.modePref === 'auto' && now - lastProbe > 400)) { hr = hander.detectForVideo(feed, now); lastProbe = now; }
+  let hr = null; if (follow) { /* 跟跳只看身體 */ } else if (S.mode === 'hand' || (S.modePref === 'auto' && now - lastProbe > 400)) { hr = hander.detectForVideo(feed, now); lastProbe = now; }
   if (hr && S.modePref === 'auto' && !rec && !(C.kind === 'body' && C.step > 0 && bodySeen)) { // 倒數和定位做到一半時不切換
     auto = nextMode(auto, now, { size: Math.max(0, ...hr.landmarks.map(l => handSize(l, W, H))), body: S.mode === 'body' && bodySeen });
     if (auto.mode !== S.mode) setMode(auto.mode);
   }
-  if (S.mode === 'hand') { if (hr) trackHands(now, hr, g, W, H); return; }
+  if (S.mode === 'hand' && !follow) { if (hr) trackHands(now, hr, g, W, H); return; }
   const res = landmarker.detectForVideo(feed, now), lm = res.landmarks && res.landmarks[0], wl = res.worldLandmarks && res.worldLandmarks[0];
-  if (!lm) { S.liveOk = null; bodySeen = false; tickCalib(now, null, null); return; }
+  if (!lm) { S.liveOk = null; bodySeen = false; if (follow) FOLLOW_.see(null); else tickCalib(now, null, null); return; }
   const { pose: raw, ok } = fromLandmarks(lm, W / H, S.live || REST, wl); bodySeen = ok.body && (ok.l || ok.r);
-  tickCalib(now, raw, ok);
+  if (follow) FOLLOW_.see(ok.body && (ok.l || ok.r) ? unbias(raw) : null); else tickCalib(now, raw, ok);
+  if (!S.legs) { delete raw.lg; ok.legs = false; } if (!follow) $('modeTag').textContent = ok.legs ? '全身' : MODE_NAME[S.mode];
   const pose = unbias(raw);
   S.live = S.live ? smoothPose(S.live, pose, 0.4) : pose; S.liveOk = ok;
   if (rec && rec.len && ok.body && (ok.l || ok.r)) rec.samples.push({ t: now, v: pose });
   recent.push({ pose, ok, t: now }); while (recent.length > 12) recent.shift();
   const okCol = l => l ? '#52f6ffee' : '#ff4d6dcc';
+  if (ok.legs) { g.strokeStyle = '#ffb020ee'; for (const [a, b] of LEG_BONES) { g.beginPath(); g.moveTo(lm[a].x * W, lm[a].y * H); g.lineTo(lm[b].x * W, lm[b].y * H); g.stroke(); } }
   for (const [a, b] of BONES) { const A = lm[a], B = lm[b]; if ((A.visibility ?? 1) < 0.5 || (B.visibility ?? 1) < 0.5) continue; g.strokeStyle = a === 11 && b === 12 ? '#ffffffcc' : okCol(a % 2 ? ok.l : ok.r); g.beginPath(); g.moveTo(A.x * W, A.y * H); g.lineTo(B.x * W, B.y * H); g.stroke(); }
 }
 function trackHands(now, hr, g, W, H) {
@@ -515,7 +502,7 @@ let slowMs = 16, lastFrame = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, clock.getDelta()), time = now / 1000;
-  if (S.scr !== 'studio') { SHOW_.frame(dt, now); tuneQuality(now - lastFrame); lastFrame = now; render(); return; }
+  if (S.scr !== 'studio') { if (S.scr === 'follow') { track(now); FOLLOW_.tick(now); } SHOW_.frame(dt, now); tuneQuality(now - lastFrame); lastFrame = now; render(); return; }
   track(now); tickRecord(now); animateFigs(now);
   if (!me) return;
   let target = S.tab === 'teach' && S.live && S.liveOk ? S.live : REST, legs = null, snap = false, pulse = 0, beatNow = 0;
@@ -553,9 +540,10 @@ function frame(now) {
   route(); renderSongs(); renderLevel(); renderSlots(); compileNow(); renderTimeline(); renderMsg();
   await loadMech(); S.loaded = true; S.lookKey = '__'; syncLook();
   SHOW_.initShow({ store, go: h => { location.hash = h; }, myEntry: () => store.get('dance.entry.v1', null) });
-  $('loading').remove(); route(); resize();
+  FOLLOW_.init({ store, cam: { start: async () => (S.camReady && video.srcObject ? true : startCamera()), error: () => S.camErr, canvas: overlay, mirror: () => S.cam.mirror }, go: h => { location.hash = h; } });
+  $('loading').remove(); route(); renderSet(); resize();
   requestAnimationFrame(frame);
 })();
 
 // 給自動測試與接手的人用
-window.__dance = { S, ED, DEMO_G, setMode, setPanel, peekG: g => { S.peek = { gest: normItem('hand', g), from: performance.now(), until: Infinity }; }, applyPose: (...a) => applyPose(me.mech, ...a), footwork, SHOW, view, show: SHOW_, route, THREE, C, CAL, tickCalib, startCalib, get mech() { return me.mech; }, buildMech: l => { S.lookKey = JSON.stringify(l); buildMech(l); }, setSlot, useDemo, play, setTab, compileNow, scoreDance, fireFx, peek: p => { S.peek = { pose: clampPose(p), until: Infinity }; }, get passed() { return passed; } };
+window.__dance = { S, ED, DEMO_G, setMode, setPanel, peekG: g => { S.peek = { gest: normItem('hand', g), from: performance.now(), until: Infinity }; }, applyPose: (...a) => applyPose(me.mech, ...a), footwork, SHOW, view, show: SHOW_, follow: FOLLOW_, route, renderSet, THREE, C, CAL, tickCalib, startCalib, get mech() { return me.mech; }, buildMech: l => { S.lookKey = JSON.stringify(l); buildMech(l); }, setSlot, useDemo, play, setTab, compileNow, scoreDance, fireFx, peek: p => { S.peek = { pose: clampPose(p), until: Infinity }; }, get passed() { return passed; } };

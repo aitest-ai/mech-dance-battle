@@ -5,7 +5,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { loadTemplate, makeMech, SLOTS } from './rig.js';
 import { fixBody } from './pose.js';
 import { RELAX, FINGERS, THUMB, aim, fingerAngles, thumbDirs } from './hand.js';
-import { footwork } from './feet.js';
+import { footwork, withLegs } from './feet.js';
 
 const rad = d => d * Math.PI / 180;
 /* ---------------- 3D 舞台 ---------------- */
@@ -74,7 +74,7 @@ const wallFrame = new THREE.Mesh(new THREE.BoxGeometry(10.8, 4.95, 0.2), new THR
 wallFrame.position.set(0, 2.55, -4.72); scene.add(wallFrame);
 const hash = (a, b) => { const x = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return x - Math.floor(x); };
 // led.text：[{ t: 文字, x: 0～1, y: 0～1, size: 佔牆高的比例, color, w: 最寬佔多少 }]；led.split：左右兩邊的顏色（對決時用）
-export const led = { text: [], split: null };
+export const led = { text: [], split: null, img: null }; // led.img：{ cv, x, y, h } 牆上放一張圖（指定動作的小人）
 function drawLED(time, pulse, beatIdx, playing) {
   const g = ledG, cw = LED.W / LED.cols, chh = LED.H / LED.rows; g.globalAlpha = 1; g.fillStyle = '#020306'; g.fillRect(0, 0, LED.W, LED.H);
   g.globalAlpha = led.text.length ? 0.34 : 1;
@@ -93,6 +93,7 @@ function drawLED(time, pulse, beatIdx, playing) {
     if (tw > mw) { px *= mw / tw; g.font = `${px}px "WDXL Lubrifont TC","Noto Sans TC",sans-serif`; }
     g.lineJoin = 'round'; g.lineWidth = px * 0.16; g.strokeStyle = '#020306'; g.strokeText(o.t, o.x * LED.W, o.y * LED.H); g.fillStyle = o.color || '#fff'; g.fillText(o.t, o.x * LED.W, o.y * LED.H);
   }
+  if (led.img) { const h = led.img.h * LED.H; g.drawImage(led.img.cv, led.img.x * LED.W - h / 2, led.img.y * LED.H - h / 2, h, h); }
   if (led.text.length) { g.fillStyle = '#02030688'; for (let y = 3; y < LED.H; y += 4) g.fillRect(0, y, LED.W, 1); for (let x = 3; x < LED.W; x += 4) g.fillRect(x, 0, 1, LED.H); } // 燈珠的格子感
   ledTex.needsUpdate = true;
 }
@@ -241,7 +242,7 @@ export function applyPose(mech, p, legs, g = RELAX) {
   setArm(mech, 'L', p.la, p.lb); setArm(mech, 'R', p.ra, p.rb);
   setHand(mech, 'L', g.l, p.lb); setHand(mech, 'R', g.r, p.rb);
   J.torso.rotation.set(0.03, 0, rad(p.lean)); J.head.rotation.z = rad(p.head);
-  setLegs(mech, legs || footwork('still', 0));
+  setLegs(mech, withLegs(p.lg, legs || footwork('still', 0)));
 }
 // 腿：先決定骨盆和兩隻腳掌要在哪裡，再反算髖、膝、踝的角度。站著的腳掌位置不動，所以不會滑、不會離地
 const TOE = 0.26, HEEL = 0.16, SOLE = 0.13; // 腳踝到腳尖、腳跟、腳底的距離（從模型量的）

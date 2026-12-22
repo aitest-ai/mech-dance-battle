@@ -106,7 +106,7 @@ export function scoreDance(dance) {
   for (let i = 0; i < reps.length; i++) for (let j = i + 1; j < reps.length; j++) { spread += itemDistance('body', reps[i], reps[j]); pairs++; }
   for (let i = 0; i < hreps.length; i++) for (let j = i + 1; j < hreps.length; j++) { spread += itemDistance('hand', hreps[i], hreps[j]); pairs++; }
   spread = pairs ? Math.min(1, spread / pairs / RULES.SPREAD_FULL) : 0;
-  const tracks = (sim.moves.length ? 1 : 0) + (sim.hmoves.length ? 1 : 0) + ((dance.feet || []).some(f => f.f !== 'bounce') ? 1 : 0);
+  const tracks = (sim.moves.length ? 1 : 0) + (sim.hmoves.length ? 1 : 0) + ((dance.feet || []).some(f => f.f !== 'bounce') || used.some(p => p.lg || (p.clip && p.k.some(k => k.lg))) ? 1 : 0);
   const rich = Math.min(W.rich, W.rich * (0.7 * Math.min(1, distinct / target) + 0.3 * spread) + (tracks >= 2 ? RULES.LAYER : 0));
   // 三、編排結構：以小節為單位，看「有重複」又「有變化」
   const all = clusterPoses(dance.poses), held = heldPerBeat(dance.beats, sim.moves, sim.spt, all.group);

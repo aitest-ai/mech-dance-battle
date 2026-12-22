@@ -104,3 +104,34 @@ dialog{border:1px solid var(--line);background:#0e131b;color:var(--ink);padding:
   #awardBox{padding:0 8px;bottom:12px}#awardBox ol{display:grid;grid-template-columns:1fr 1fr;width:100%}#awardBox li{padding-right:8px;gap:8px}#awardBox .face{width:44px;height:44px}#awardBox b{font-size:19px}
 }
 body.big #ctl .btn.ghost{background:#0e131b;border-color:#8a9bb0}
+
+/* 指定動作 */
+.setb,#setBox{background:#131b27;padding:10px 12px;margin-bottom:10px}.setb .rd{display:flex;align-items:center;gap:6px}.setb .rd b{flex:1;font:400 22px/1 var(--title)}.setb .rd .btn{min-height:34px;width:40px;padding:0;font-size:18px}
+.setb small{display:block;color:var(--mute);font-size:13px}#setCards{display:flex;gap:6px;margin:6px 0}#setCards canvas{width:84px;background:#0a0f17}
+#setBox[hidden]{display:none}#setBox .hd{display:flex;justify-content:space-between;font-size:14px}#setBox .hd b{font:400 19px/1.2 var(--title)}#setBox .hd em{font:700 16px var(--hud);color:var(--or)}
+#setBox .fg{display:flex;gap:6px;margin-top:6px}#setBox canvas{width:calc((100% - 12px)/3);background:#0a0f17;border-bottom:3px solid transparent}#setBox canvas.hit{border-color:var(--ok)}
+.bars .t{background:var(--t);filter:brightness(.62)}
+
+/* 全班比賽、老師評分 */
+.lnk{align-self:flex-start;margin:10px 0 0;padding:8px 0;border:0;background:none;color:var(--mute);text-decoration:underline;font-size:14px}.lnk:hover{color:#fff}
+.how{margin:8px 0 14px;padding-left:22px;color:#c9d6e6;font-size:15px;line-height:1.8}.btn.file{display:grid;place-items:center;min-height:50px;font-size:17px;cursor:pointer}.file input{position:absolute;opacity:0;width:1px;height:1px}.file:focus-within{outline:2px solid #fff}
+.msg{min-height:20px;margin:8px 0;font-size:14px;color:var(--or)}.cl{display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)}.cl span{flex:1}.cl b,.cl small{display:block}.cl small{color:var(--mute);font-size:13px}.cl .btn{min-height:34px;font-size:13px}
+#cPanel .foot .btn+.btn{margin-top:8px}
+.mark{background:#131b27;padding:12px;margin-bottom:10px;display:grid;gap:8px}.mark>b{font:400 26px/1.1 var(--title)}.mark>small{color:var(--mute)}.mark label{display:grid;grid-template-columns:44px 1fr 34px;gap:10px;align-items:center}.mark input{width:100%;height:32px;accent-color:var(--or)}.mark output{font:700 22px var(--hud);text-align:right}
+
+/* 跟跳挑戰 */
+#follow{display:none}[data-scr=follow] #follow{display:block;position:fixed;inset:0;z-index:5;pointer-events:none}#follow>*{pointer-events:auto}#follow [hidden]{display:none!important}
+#fPanel{position:absolute;left:24px;top:66px;bottom:20px;width:396px;overflow:auto;background:var(--glass);padding:16px 16px 0;display:flex;flex-direction:column}
+#fPanel h2,#fEnd h2{margin:0;font:400 32px/1.1 var(--title)}#fPanel>p{margin:6px 0 12px;color:#b3c0d0;font-size:14px}#fPanel .foot .btn{width:100%;min-height:50px;font-size:17px}
+.seg{display:flex;margin-bottom:8px}.seg button{flex:1;min-height:42px;border:1px solid var(--line);background:none;font-weight:700}.seg button[aria-pressed=true]{background:var(--cy);border-color:var(--cy);color:#0a0d12}
+.stars{display:flex;gap:3px}.stars i{width:18px;height:18px;background:#2a3646;clip-path:polygon(50% 0,62% 35%,99% 35%,69% 57%,80% 94%,50% 72%,20% 94%,31% 57%,1% 35%,38% 35%)}.stars i.on{background:#ffcf3f}
+#fPlay{position:absolute;inset:0;pointer-events:none!important}#fCam{position:absolute;left:24px;top:70px;width:min(340px,30vw);background:#000;border:3px solid var(--cy)}#fCam.off{border-color:var(--red)}#fCam.mirror{transform:scaleX(-1)}
+#fTop{position:absolute;right:28px;top:64px;text-align:right;text-shadow:0 2px 12px #000}#fTop b{display:block;font:700 72px/1 var(--hud)}#fTop span{font:400 28px/1.2 var(--title);color:var(--or)}
+#fSay{position:absolute;left:24px;bottom:calc(clamp(110px,19vh,170px) + 18px);font:400 76px/1 var(--title);text-shadow:0 4px 24px #000}
+#fLane{position:absolute;left:0;right:0;bottom:0;width:100%;height:clamp(110px,19vh,170px);background:#05070bcc}#fStop{position:absolute;right:24px;bottom:calc(clamp(110px,19vh,170px) + 16px);pointer-events:auto;background:var(--glass)}
+#fEnd{position:absolute;left:24px;top:50%;transform:translateY(-50%);width:396px;background:var(--glass);padding:22px 26px;display:grid;gap:12px;justify-items:center;text-align:center}#fEnd .stars i{width:52px;height:52px}#fEnd .num b{font:700 60px/1 var(--hud)}#fEnd p{margin:0;color:#c9d6e6}
+@media (max-width:900px){
+  #home .go{flex-wrap:wrap}.tab{padding:0 9px;font-size:14px}body:not([data-scr=studio]) .logo{display:none}
+  #fPanel{left:0;right:0;width:auto;top:46dvh;bottom:0;padding:12px 14px 0}#fCam{left:10px;top:58px;width:38vw}#fTop{right:14px;top:54px}#fTop b{font-size:48px}#fSay{font-size:50px;left:14px}#fEnd{left:3vw;width:94vw;top:auto;bottom:14px;transform:none;padding:16px}
+}
+.row .stars{flex:none}#fTop span{font:700 26px/1.2 var(--hud)}

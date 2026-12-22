@@ -20,3 +20,10 @@ export function footwork(kind, beatF) {
   }
   return o;
 }
+
+// 舞步裡有腿（pose.lg）就用舞步的腿，沒有就用腳步那一軌；換來換去時照 w 慢慢混過去，而且永遠有一隻腳踩在地上
+export function withLegs(lg, base) {
+  if (!lg || !(lg.w > 0)) return base; const b = base || footwork('still', 0), w = Math.min(1, lg.w ?? 1), m = (x, y) => x + (y - x) * w;
+  const f = (o, v) => ({ x: m(o.x, v[0]), y: m(o.y, v[1]), z: m(o.z, v[2]), p: o.p * (1 - w), w: o.w * (1 - w) }), L = f(b.L, lg.l), R = f(b.R, lg.r), low = Math.min(L.y, R.y);
+  L.y -= low; R.y -= low; return { dip: m(b.dip, lg.d), px: b.px * (1 - w), pz: b.pz * (1 - w), L, R };
+}

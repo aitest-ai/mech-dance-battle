@@ -254,6 +254,48 @@ import { footwork, FEET_KINDS } from '../public/js/feet.js';
     const A = T.awards(done, v); assert.equal(new Set(A.top).size, 3); assert.ok(top.includes(A.top[0]) && by[A.popular]);
   }
   const a = { id: 'x', auto: 50, beat: 20 }, b = { id: 'y', auto: 40, beat: 10 };
-  assert.deepEqual(T.judge(a, b, [5, 15]).total, [60, 70]); assert.equal(T.judge(a, b, [5, 15]).win, 'b'); assert.equal(T.judge(a, b, [0, 0]).win, 'a'); assert.equal(T.awards([], {}), null);
+  assert.deepEqual(T.judge(a, b, [5, 15], [3, 15]).total, [50.5, 75]); assert.deepEqual(T.judge({ ...a, auto: 60 }, b, [1, 0], [15, 0]).total[0], 100); assert.equal(T.judge(a, b, [5, 15]).win, 'b'); assert.equal(T.judge(a, b, [0, 0]).win, 'a'); assert.equal(T.awards([], {}), null);
   console.log('賽制通過');
+}
+
+// 10. 腿：至少一隻腳踩地、內插不離地、沒有腿的舞步照舊
+{
+  const P = await import('../public/js/pose.js'), { footwork, withLegs, FEET_KINDS } = await import('../public/js/feet.js'), { normItem, makeClip } = await import('../public/js/clip.js');
+  const lg = (l, r, d = 0) => normPose({ ...REST, lg: { d, l, r } });
+  const A = lg([0, 0.3, 0.1], [0, 0, 0]), B = lg([0, 0, 0], [0.3, 0.2, 0]), both = lg([0, 0.4, 0], [0, 0.3, 0]);
+  assert.equal(both.lg.r[1], 0); near(both.lg.l[1], 0.1, 0.001); assert.ok(!normPose(REST).lg && !normItem('body', REST).lg); assert.ok(normItem('body', A).lg);
+  for (let t = 0; t <= 1; t += 0.05) for (const [x, y] of [[A, B], [REST, A], [B, REST]]) for (const k of Object.values(FEET_KINDS)) { const o = withLegs(P.lerpPose(x, y, t).lg, footwork(k, 3 + t)); assert.ok(Math.min(o.L.y, o.R.y) < 1e-9 && o.L.y >= -1e-9 && o.R.y >= -1e-9); }
+  assert.ok(poseDistance(REST, A) >= 25 && poseDistance(A, B) >= 25 && poseDistance(A, A) < 0.01); assert.ok(maxJointDelta(REST, A) > 25);
+  assert.equal(withLegs(null, footwork('step', 1.2)).L.y, footwork('step', 1.2).L.y);
+  // 從鏡頭：站好、抬左腳、蹲下、只拍到上半身
+  const body = ({ L = [0, 0, 0], R = [0, 0, 0], drop = 0, cut = false } = {}) => { const { lm, wl } = fake(), set = (i, p) => { wl[i] = { x: p[0], y: p[1], z: p[2] }; lm[i] = { x: 0.5 + p[0] * 0.4, y: 0.4 + p[1] * 0.5, visibility: cut ? 0.2 : 0.95 }; }; for (const [h, k, a, x, f] of [[23, 25, 27, 0.12, L], [24, 26, 28, -0.12, R]]) { const len = 0.8 - drop - f[1], bend = Math.sqrt(Math.max(0, 0.16 - (len / 2) ** 2)); set(h, [x, 0, 0]); set(k, [x + f[0] / 2, len / 2, -f[2] / 2 - bend]); set(a, [x + f[0], len, -f[2]]); } return { lm, wl }; };
+  const see = o => { const { lm, wl } = body(o); return fromLandmarks(lm, 4 / 3, REST, wl).pose.lg; };
+  const s0 = see(); assert.ok(s0 && s0.d === 0 && !s0.l.some(Boolean) && !s0.r.some(Boolean)); const up = see({ L: [0, 0.3, 0] }); assert.ok(up.l[1] > 0.2 && up.r[1] === 0, JSON.stringify(up));
+  const side = see({ L: [0.25, 0, 0] }); assert.ok(side.l[0] < -0.15, JSON.stringify(side)); // 學生的左腳往左 = 機甲畫面左邊
+  assert.ok(see({ drop: 0.2 }).d > 0.1); assert.ok(!see({ cut: true }));
+  const c = makeClip('body', Array.from({ length: 40 }, (_, i) => ({ t: i * 30, v: i % 20 < 10 ? A : B })), 0, 600, 2); assert.ok(c.k.every(k => k.lg && Math.min(k.lg.l[1], k.lg.r[1]) === 0));
+  console.log('腿通過');
+}
+
+// 11. 指定動作、全班比賽的作品檔、跟跳
+{
+  const T = await import('../public/js/contest.js'), { DEMO_ENTRIES } = await import('../public/js/demo.js'), F = await import('../public/js/follow.js');
+  for (let s = 1; s <= 20; s++) { const m = T.setMoves(s); assert.equal(m.length, 3); assert.deepEqual(m, T.setMoves(s)); for (const e of T.makeEntries(null)) { const r = T.setScore(e.result, e.dance, m); assert.ok(r.score >= 0 && r.score <= 15); } }
+  const E = T.makeEntries(null), own = E[2].dance.poses[0]; assert.equal(T.setScore(E[2].result, E[2].dance, [own]).score, 15); // 把指定動作編進去就滿分
+  // 檔案：存出去再讀回來分數一樣；壞掉的、惡意的讀不進來
+  for (const e of E) { const r = T.readEntry(JSON.parse(JSON.stringify(T.packEntry(e)))); assert.ok(r); assert.equal(scoreDance(r.dance).auto, e.auto, e.mech); }
+  for (const bad of [null, {}, [], { app: 'x' }, { app: 'mech-dance', mech: 'a', title: 'b', dance: {} }, { app: 'mech-dance', mech: '', title: 'b', dance: E[0].dance }]) assert.equal(T.readEntry(bad), null);
+  const evil = T.readEntry({ ...T.packEntry(E[0]), dance: { ...E[0].dance, look: { armor: 'red;background:url(x)', accent: '#12ab34', finish: '金屬', x: { y: 1 } }, cues: [...E[0].dance.cues, { t: 1e9, p: 0 }, { t: 0, p: 99 }, { t: 'a', p: 0 }], feet: [{ t: 0, f: 'fly' }] } });
+  assert.deepEqual(evil.dance.look, { accent: '#12ab34', finish: '金屬', name: E[0].mech }); assert.equal(evil.dance.cues.length, E[0].dance.cues.length); assert.equal(evil.dance.feet.length, 0);
+  const one = { ...T.readEntry(T.packEntry(E[0])), seat: '50101' }; let list = T.addEntries([], [one, { ...one, title: '新版' }]); assert.equal(list.length, 1); assert.equal(list[0].title, '新版');
+  list = T.addEntries([], Array.from({ length: 50 }, (_, i) => ({ ...one, seat: String(i) }))); assert.equal(list.length, 40); assert.equal(new Set(list.map(e => e.id)).size, 40);
+  assert.equal(T.classEntries(list.slice(0, 3)).length, 8); assert.equal(T.classEntries(list.slice(0, 12)).filter(e => e.demo).length, 0);
+  const C3 = T.classEntries(list.slice(0, 9)), marks = { [C3[4].id]: [9, 4] }, rk = T.ranking(C3, null, marks); assert.equal(rk[0].id, C3[4].id); assert.equal(rk[0].total, Math.round((C3[4].auto + 13) * 10) / 10);
+  // 跟跳：照著做滿分、站著不動低分、放慢也能跟
+  for (const e of E) for (const bpm of [70, 100]) {
+    const f = F.follows(e.dance, bpm); assert.ok(f.items.length >= 3 && f.items.every((x, i) => !i || x.beat - f.items[i - 1].beat >= 1));
+    const run = fn => { const j = new F.Judge(f.items); for (let t = -1; t < f.dance.beats * f.spb + 1; t += 1 / 30) j.tick(t, fn(t)); assert.equal(j.marks.length, f.items.length); return j; };
+    const good = run(t => poseAt(f.result.sim, t - 0.25)); assert.ok(good.score >= 80, `${e.mech} ${bpm} ${good.score}`); assert.ok(run(() => null).score === 0); assert.ok(run(() => REST).score < 60, e.mech + run(() => REST).score);
+  }
+  console.log('指定動作、全班比賽、跟跳通過', E.map(e => F.level(e.dance)).join(''));
 }
