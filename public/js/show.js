@@ -193,7 +193,7 @@ function fight(a, b, n) {
 function ballot(a, b, n) {
   hush(); T.shotName = 'wide'; $('skip').hidden = true; V.up = innerHeight * 0.09; resize(); $('hudMid').textContent = '投票'; crowd.paint(null); led.text = [{ t: '投給誰？', x: 0.5, y: 0.26, size: 0.4, color: '#fff' }]; cheer(false);
   const box = $('voteBox'); box.hidden = false;
-  box.innerHTML = `<div class="two"><button class="big a" data-v="0">${esc(a.mech)}</button><button class="big b" data-v="1">${esc(b.mech)}</button></div><button class="btn ghost" id="hands">改成全班舉手</button>`;
+  box.innerHTML = `<div class="two"><button class="side a" data-v="0">${esc(a.mech)}</button><button class="side b" data-v="1">${esc(b.mech)}</button></div><button class="btn ghost" id="hands">改成全班舉手</button>`;
   const base = crowdVotes(a, b, C.st.seed);
   box.querySelectorAll('[data-v]').forEach(x => { x.onclick = () => { const v = base.slice(); v[+x.dataset.v]++; reveal(a, b, n, v); }; });
   $('hands').onclick = () => {
@@ -212,7 +212,7 @@ function reveal(a, b, n, votes) {
     R.forEach((el, i) => { el.querySelector('.s').style.width = `${r.sys[i] * ks}%`; el.querySelector('.v').style.width = `${r.vote[i] * kv}%`; el.querySelector('em').textContent = (r.sys[i] * ks + r.vote[i] * kv).toFixed(1); });
     crowd.vote(share, k, LEFT, RIGHT); if (k < 1) return requestAnimationFrame(tick);
     const w = r.win === 'a' ? 0 : 1, e = w ? b : a; R[w].classList.add('win'); R[1 - w].classList.add('out'); T.cast[w].mood = 'win'; T.shotName = 'front'; T.focusOn = w; T.loop = null;
-    $('hudMid').textContent = `${e.mech}獲勝`; led.split = null; led.text = [{ t: '獲勝', x: w ? 0.66 : 0.34, y: 0.33, size: 0.3, color: w ? RIGHT : LEFT }];
+    $('hudMid').textContent = `${e.mech}獲勝`; led.split = null; led.text = [];
     fireFx('confetti'); fireFx('firework'); cheer(true); $('after').hidden = false; $('after').onclick = () => openContest(n < 7 ? 'battle' : 'award'); $('after').focus();
   };
   tick();
