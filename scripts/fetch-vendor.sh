@@ -8,6 +8,13 @@ MODEL_URL="https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_
 HAND_URL="https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/public/vendor/mediapipe"
+# 標題字型：WDXL 滑油字（SIL OFL 1.1），切成小塊，只會下載用到的字。抓不到就改用 Google Fonts。
+FONT="$ROOT/public/vendor/font"
+if [ ! -f "$FONT/title.css" ] || [ "${FORCE:-0}" = "1" ]; then
+  FT="$(mktemp -d)"
+  ( set -e; cd "$FT"; npm pack "@fontsource/wdxl-lubrifont-tc@5.3.2" --silent >/dev/null; tar -xzf ./*.tgz; rm -rf "$FONT"; mkdir -p "$FONT/files"; cp package/files/*-400-normal.woff2 "$FONT/files/"; cp package/LICENSE "$FONT/"; sed -E "s/, url\([^)]*\.woff\) format\('woff'\)//" package/400.css > "$FONT/title.css" ) && echo "font fetched: $(du -sh "$FONT" | cut -f1)" || { echo "font fetch failed; the page will use Google Fonts"; rm -rf "$FONT"; }
+  rm -rf "$FT"
+fi
 if [ -f "$OUT/vision_bundle.mjs" ] && [ -f "$OUT/pose_landmarker_lite.task" ] && [ -f "$OUT/hand_landmarker.task" ] && [ "${FORCE:-0}" != "1" ]; then echo "mediapipe already fetched, skipping"; exit 0; fi
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 (

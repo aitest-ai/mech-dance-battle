@@ -144,7 +144,7 @@ import { SONGS } from '../public/js/songs.js';
   // 解鎖
   assert.deepEqual(unlocks(0), { slots: 2, feet: false, fx: false, songs: false });
   assert.deepEqual(unlocks(5), { slots: 8, feet: true, fx: true, songs: true });
-  assert.ok(SONGS.every(s => s.beats % 4 === 0 && s.bpm >= 60) && SONGS.filter(s => s.free).length === 1);
+  assert.ok(SONGS.every(s => s.beats % 4 === 0 && s.bpm >= 60) && SONGS.filter(s => s.free).map(s => s.id).join() === 'practice,contest');
   const ok = (n, ctx) => checkLevel(n, ctx).ok, why = (n, ctx) => checkLevel(n, ctx).why;
   // 第 1 關：起始作品只排 8 拍不能過；排滿 16 拍可以
   assert.ok(!ok(1, go(b => { b.hat([b.repeat(4, [b.pose(1), b.wait(1), b.pose(2), b.wait(1)])]); })));
@@ -238,4 +238,22 @@ import { footwork, FEET_KINDS } from '../public/js/feet.js';
   for (const k of Object.values(FEET_KINDS)) { let q = null; for (let b = 0; b < 12; b += 0.02) { const f = footwork(k, b); assert.ok([f.L, f.R].some(x => x.y === 0 && x.p === 0), `${k} ${b}`); const v = [f.dip, f.px, f.pz, f.L.x, f.L.y, f.L.z, f.R.x, f.R.y, f.R.z, f.L.w / 90, f.L.p / 90, f.R.p / 90]; if (q) v.forEach((x, i) => assert.ok(Math.abs(x - q[i]) < 0.075, `${k} 第 ${b.toFixed(2)} 拍不連續 ${i}`)); q = v; } }
   assert.equal(runProject(build(b => { b.hat([b.feet('弓步'), b.pose(1)]); }), S, song).dance.feet[0].f, 'lunge');
   console.log('錄一小段與腳步通過');
+}
+
+// 9. 賽制：海選、八強對戰表、對決、頒獎
+{
+  const T = await import('../public/js/contest.js'), { DEMO_ENTRIES } = await import('../public/js/demo.js'), { CONTEST } = T;
+  assert.equal(DEMO_ENTRIES.length, CONTEST.SIZE); assert.equal(new Set(DEMO_ENTRIES.map(e => e.mech)).size, 16);
+  const mine = { mech: '測試號', title: '測試', dance: DEMO_ENTRIES[2].dance }, E = T.makeEntries(mine), by = Object.fromEntries(E.map(e => [e.id, e]));
+  assert.equal(E.length, 16); assert.ok(by.me && !by.d16); assert.ok(E.every(e => e.auto > 0 && e.auto <= 60)); assert.equal(by.me.auto, by.d3.auto); // 示範選手照同一套規則算分
+  for (let seed = 1; seed <= 30; seed++) {
+    const as = T.assign(E, seed); assert.equal(as.length, 5); assert.ok(!as.includes('me')); assert.deepEqual(as, T.assign(E, seed));
+    const v = T.peerVotes(E, seed, as.slice(0, 3), as), none = T.peerVotes(E, seed, [], as); assert.ok(v[as[0]].votes === none[as[0]].votes + 1); assert.ok(Object.values(v).every(x => x.peer >= 0 && x.peer <= 25));
+    const top = T.ranking(E, v).slice(0, 8).map(r => r.id), done = []; assert.deepEqual(T.bracket(top, [])[0], { a: top[0], b: top[7] }); assert.equal(T.bracket(top, [])[7].a, null);
+    for (let i = 0; i < 8; i++) { const m = T.bracket(top, done)[i]; assert.ok(m.a && m.b && m.a !== m.b); const vs = T.crowdVotes(by[m.a], by[m.b], seed); assert.equal(vs[0] + vs[1], CONTEST.CROWD); done.push(T.judge(by[m.a], by[m.b], vs)); }
+    const A = T.awards(done, v); assert.equal(new Set(A.top).size, 3); assert.ok(top.includes(A.top[0]) && by[A.popular]);
+  }
+  const a = { id: 'x', auto: 50, beat: 20 }, b = { id: 'y', auto: 40, beat: 10 };
+  assert.deepEqual(T.judge(a, b, [5, 15]).total, [60, 70]); assert.equal(T.judge(a, b, [5, 15]).win, 'b'); assert.equal(T.judge(a, b, [0, 0]).win, 'a'); assert.equal(T.awards([], {}), null);
+  console.log('賽制通過');
 }

@@ -3,7 +3,7 @@
 // free：一開始就能選；其他曲目要過第 5 關（見 levels.js）。
 export const SONGS = [
   { id: 'practice', name: '練習曲', bpm: 100, beats: 16, style: 'groove', free: true },
-  { id: 'contest', name: '比賽曲', bpm: 100, beats: 32, style: 'groove' },
+  { id: 'contest', name: '比賽曲', bpm: 100, beats: 32, style: 'groove', free: true },
   { id: 'slow', name: '慢慢搖', bpm: 84, beats: 32, style: 'slow' },
   { id: 'fast', name: '加速跑', bpm: 120, beats: 32, style: 'fast' },
   { id: 'final', name: '決賽長版', bpm: 100, beats: 64, style: 'final' },

@@ -7,7 +7,8 @@
 <meta name="claude:search" content="機甲街舞大賽：國小高年級的程式編舞平台。學生對著視訊鏡頭擺姿勢，機甲像照鏡子一樣學起來，最多記住八個舞步；再用 Scratch 的舞蹈積木（擺出舞步、等待幾拍、在第幾拍擺好、腳步）配上重複、函式、變數把舞步排進音樂的拍子。按試跳，3D 機甲跟著音樂跳，系統算出節拍準度、舞步豐富度、編排結構、穩定完成四項分數，並標出每個舞步準不準。深色科幻舞台與原創機甲模型。">
 <link rel="icon" href="data:,">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/vendor/font/title.css">
+<link href="https://fonts.googleapis.com/css2?family=WDXL+Lubrifont+TC&family=Chakra+Petch:wght@500;600;700&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:dark;--bg:#07090d;--panel:#0e131b;--line:#2a3646;--ink:#e8eef6;--mute:#8a9bb0;--cy:#52f6ff;--or:#ffb020;--red:#ff4d6d;--ok:#4dff9a;--hud:"Chakra Petch","Noto Sans TC",sans-serif}
 *{box-sizing:border-box;min-width:0}
@@ -136,15 +137,17 @@ body.big #beatLamp{bottom:16px}
   #stage{flex-basis:auto;height:52dvh}
 }
 </style>
+<link rel="stylesheet" href="/css/show.css">
 </head>
-<body>
+<body data-scr="home">
 <div id="app">
   <header>
-    <h1>機甲街舞大賽</h1>
+    <a class="logo" href="#home">機甲街舞大賽</a>
     <button class="tab" id="tabTeach" aria-selected="true">教舞步</button>
     <button class="tab" id="tabCode" aria-selected="false">編舞</button>
+    <button class="tab" id="tabContest" aria-selected="false">比賽</button>
     <span class="sp"></span>
-    <label for="songSel">歌曲</label>
+    <label for="songSel" id="songLab">歌曲</label>
     <select id="songSel"></select>
   </header>
 
@@ -180,6 +183,31 @@ body.big #beatLamp{bottom:16px}
     <div id="score"></div>
   </aside>
 </div>
+
+<section id="home">
+  <h1><span>機甲</span><span>街舞大賽</span></h1>
+  <p>教機甲跳你的動作，用積木編成一支舞，再上台比一場。</p>
+  <div class="go"><a class="btn hot" href="#teach">開始練舞</a><a class="btn ghost" href="#contest">看比賽</a></div>
+</section>
+
+<section id="contest" aria-label="比賽">
+  <nav id="steps" aria-label="比賽階段"></nav>
+  <div id="cPanel"></div>
+  <div id="cap"></div>
+  <div id="cue" aria-hidden="true"></div>
+  <div id="board" hidden></div>
+  <div id="hud" hidden><div class="pl a" id="hudA"></div><div id="hudMid"></div><div class="pl b" id="hudB"></div><button class="btn ghost" id="skip">跳過</button></div>
+  <div id="voteBox" hidden></div>
+  <div id="awardBox" hidden></div>
+  <i id="songBar"></i>
+</section>
+
+<dialog id="enterDlg"><form id="enterForm">
+  <h2>報名參賽</h2>
+  <label>機甲的名字<input id="enMech" maxlength="8" required autocomplete="off"></label>
+  <label>這支舞叫什麼<input id="enTitle" maxlength="10" required autocomplete="off"></label>
+  <div class="two"><button type="button" class="btn ghost" id="enCancel">取消</button><button class="btn hot">報名</button></div>
+</form></dialog>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 <script type="module" src="/js/dance.js"></script>
 </body>
