@@ -10,17 +10,18 @@ export class Link {
   constructor({ code, name, cid, on, host = HOST, headers, pend = null }) {
     Object.assign(this, { code, name, cid, on, host, headers, doc: new Map(), seq: 0, mine: new Map(), fly: new Map(), nextId: 1, queue: new Map(), members: [], me: null, up: false, off: 0, dead: false, tries: 0 });
     this.lost = pend ? { m: new Map(pend.m), seen: pend.seen } : null; this.open();
+    this.net = e => { if (this.dead) return; if (e.type === 'offline') this.up && this.lose(0); else if (!this.up) { this.tries = 0; this.open(); } }; if (globalThis.window) { addEventListener('offline', this.net); addEventListener('online', this.net); }
   }
   open() {
     if (this.dead) return; clearTimeout(this.timer); this.drop(); const url = `${this.host.replace(/^http/, 'ws')}/ws/${this.code}?cid=${encodeURIComponent(this.cid)}&name=${encodeURIComponent(this.name)}`;
     const ws = this.ws = this.headers ? new WebSocket(url, { headers: this.headers }) : new WebSocket(url); this.heard = Date.now();
-    ws.onmessage = e => { if (ws === this.ws) this.heard = Date.now(), e.data !== 'pong' && this.got(JSON.parse(e.data)); }; ws.onerror = () => {};
+    ws.onmessage = e => { if (ws === this.ws) this.heard = Date.now(), this.asked = 0, e.data !== 'pong' && this.got(JSON.parse(e.data)); }; ws.onerror = () => {};
     ws.onclose = e => { if (ws === this.ws) this.lose(e.code); };
-    // 沒有回音就當作斷了，不等瀏覽器慢慢發現：連線中最多等 9 秒，連上之後最多 45 秒
-    this.beat = setInterval(() => { if (Date.now() - this.heard > (this.up ? 45000 : 9000)) return this.lose(0); if (this.up && Date.now() - (this.pinged || 0) > 20000) { this.pinged = Date.now(); try { ws.send('ping'); } catch { /* 等下一次檢查 */ } } }, 1500);
+    // 沒有回音就當作斷了，不等瀏覽器慢慢發現：連線中最多等 9 秒；連上之後，送出東西 8 秒沒有回應就算斷線
+    this.beat = setInterval(() => { const now = Date.now(); if (this.up ? this.asked && now - this.asked > 8000 : now - this.heard > 9000) return this.lose(0); if (this.up && Date.now() - (this.pinged || 0) > 20000) { this.pinged = now; this.asked ||= now; try { ws.send('ping'); } catch { /* 等下一次檢查 */ } } }, 1500);
   }
   // 放掉現在這條線，還沒確認的修改先收好
-  drop() { clearInterval(this.beat); const ws = this.ws; this.ws = null; this.up = false; this.stash(); if (ws) { ws.onclose = ws.onmessage = null; try { ws.close(); } catch { /* 已經斷了 */ } } }
+  drop() { clearInterval(this.beat); const ws = this.ws; this.ws = null; this.up = false; this.asked = 0; this.stash(); if (ws) { ws.onclose = ws.onmessage = null; try { ws.close(); } catch { /* 已經斷了 */ } } }
   lose(code) {
     this.drop(); if (code === 4001 || code === 4004) { this.dead = true; return this.on.gone && this.on.gone(code === 4001 ? 'moved' : 'none'); } if (this.dead) return;
     if (this.on.state) this.on.state(false); clearTimeout(this.timer); this.timer = setTimeout(() => this.open(), Math.min(8000, 600 * 1.7 ** this.tries++) * (0.7 + Math.random() * 0.6));
@@ -28,7 +29,7 @@ export class Link {
   // 斷線時：還沒確認收到的修改全部收好，連回來再送
   stash() { const m = this.lost ? this.lost.m : new Map(), seen = this.lost ? this.lost.seen : this.seq; for (const f of this.fly.values()) for (const [k, v] of f) m.set(k, v); for (const [k, v] of this.queue) m.set(k, v); this.fly.clear(); this.queue.clear(); if (m.size) this.lost = { m, seen }; }
   pending() { const m = new Map(this.lost ? this.lost.m : []); for (const f of this.fly.values()) for (const [k, v] of f) m.set(k, v); for (const [k, v] of this.queue) m.set(k, v); return m.size ? { m: [...m], seen: this.lost ? this.lost.seen : this.seq } : null; }
-  send(o) { if (this.up) try { this.ws.send(JSON.stringify(o)); } catch { /* 等重新連線 */ } }
+  send(o) { if (this.up && this.ws.readyState !== 1) return this.lose(0); if (this.up) try { if (o.t === 'set') this.asked ||= Date.now(); this.ws.send(JSON.stringify(o)); } catch { /* 等重新連線 */ } }
   // 改東西：list = [[鍵, 值或 null], …]。先改自己的，稍後一起送
   put(list) {
     for (const [k, raw] of list) { const v = cleanVal(k, raw); if (v === null && raw !== null) continue; if (v === null) this.doc.delete(k); else this.doc.set(k, v); if (!this.up) { this.lost ||= { m: new Map(), seen: this.seq }; this.lost.m.set(k, v); } else { this.queue.set(k, v); this.mine.set(k, Infinity); } }
@@ -54,5 +55,5 @@ export class Link {
     if (o.t === 'clock') { const n = Date.now(), rtt = n - o.c; if (rtt < this.best) { this.best = rtt; this.off = o.s + rtt / 2 - n; } return; }
     if (o.t === 'play') return this.on.play(o.at - this.off, o.by); if (o.t === 'stop') return this.on.stop(o.by); if (o.t === 'vers') return this.on.vers(o.list);
   }
-  close() { this.dead = true; clearTimeout(this.timer); this.drop(); }
+  close() { this.dead = true; if (globalThis.window) { removeEventListener('offline', this.net); removeEventListener('online', this.net); } clearTimeout(this.timer); this.drop(); }
 }
