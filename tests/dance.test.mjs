@@ -209,3 +209,33 @@ import { gestAt, SHOW } from '../public/js/score.js';
   r = run(b => { b.hat([b.gest(3)]); }, gs, { cap: 2 }); assert.match(r.warns[0], /解鎖/);
   console.log('手勢通過');
 }
+
+// 8. 錄一小段、預設腳步
+import { normItem, makeClip, sample as sampleClip, itemDistance, motion, first as cFirst } from '../public/js/clip.js';
+import { footwork, FEET_KINDS } from '../public/js/feet.js';
+{
+  const wave = b => normPose({ ...REST, la: [-0.75, 0.6, 0.25], lb: [0.6 * Math.sin(b * Math.PI * 2), 0.9, 0.2] });
+  // 模擬 25 張/秒、時間不整齊的畫面
+  const rec = []; for (let t = 700; t < 2400; t += 34 + (t % 13)) rec.push({ t, v: wave((t - 1000) / 600) });
+  const c = makeClip('body', rec, 1000, 600, 2); assert.equal(c.clip, 2); assert.equal(c.k.length, 9);
+  for (const b of [0, 0.25, 0.75, 1.5, 2]) assert.ok(angleBetween(sampleClip('body', c, b).lb, wave(b).lb) < 9, `第 ${b} 拍`);
+  assert.deepEqual(normItem('body', c), c); assert.ok(motion('body', c) > 18);
+  assert.equal(makeClip('body', rec.filter(s => s.t < 1300 || s.t > 2050), 1000, 600, 2), null); // 中間斷掉超過一拍
+  const slow = rec.filter((_, i) => i % 6 === 0); assert.ok(makeClip('body', slow, 1000, 600, 2)); // 慢電腦一秒 4 張也錄得起來
+  assert.ok(itemDistance('body', c, wave(0)) > RULES.DISTINCT && itemDistance('body', c, c) < 0.01);
+  // 手：偶爾掉一格會補起來
+  const hs = rec.map((s, i) => ({ t: s.t, v: { l: null, r: i % 5 === 2 ? null : normHand({ c: Array(5).fill(0.5 + 0.5 * Math.sin((s.t - 1000) / 200)), s: 0, a: [0, 1, 0], n: [0, 0, 1] }) } }));
+  const hc = makeClip('hand', hs, 1000, 600, 2); assert.ok(hc.k.every(g => g.r && !g.l)); assert.ok(motion('hand', hc) > 60);
+  // 排進程式：等待 = 錄的拍數，接下一個剛好準時；等太短就會慢
+  const song = { bpm: 100, beats: 16 }, S = [c, normPose(P[1]), null], run = make => scoreDance(runProject(build(make), S, song, undefined, []).dance);
+  let r = run(b => { b.hat([b.repeat(4, [b.pose(1), b.wait(2), b.pose(2), b.wait(2)])]); });
+  assert.ok(r.detail.moves.every(m => m.s === 1), JSON.stringify(r.detail.moves)); assert.equal(r.detail.cover, 1);
+  assert.ok(angleBetween(poseAt(r.sim, 0.6 * 0.25).lb, wave(0.25).lb) < 9, '照著錄的動'); assert.ok(angleBetween(poseAt(r.sim, 0.6 * 4.75).lb, wave(0.75).lb) < 9, '第二次也一樣');
+  r = run(b => { b.hat([b.repeat(8, [b.pose(1), b.wait(0.5), b.pose(2), b.wait(0.5)])]); }); assert.ok(r.beat < 8, `太快 ${r.beat}`);
+  r = run(b => { b.hat([b.repeat(8, [b.pose(1), b.wait(2)])]); }); assert.equal(r.detail.still, 0); assert.equal(r.done, 10); // 錄的動作不算「沒有動」
+  let prev = null; for (let t = -1; t < 9.6; t += 0.01) { const p = poseAt(r.sim, t); if (prev) assert.ok(angleBetween(prev.lb, p.lb) < 15, `${t.toFixed(2)} 秒突然跳動`); prev = p; }
+  // 腳步：每一刻至少一隻腳平踩在地上，而且前後連續不會跳一下
+  for (const k of Object.values(FEET_KINDS)) { let q = null; for (let b = 0; b < 12; b += 0.02) { const f = footwork(k, b); assert.ok([f.L, f.R].some(x => x.y === 0 && x.p === 0), `${k} ${b}`); const v = [f.dip, f.px, f.pz, f.L.x, f.L.y, f.L.z, f.R.x, f.R.y, f.R.z, f.L.w / 90, f.L.p / 90, f.R.p / 90]; if (q) v.forEach((x, i) => assert.ok(Math.abs(x - q[i]) < 0.075, `${k} 第 ${b.toFixed(2)} 拍不連續 ${i}`)); q = v; } }
+  assert.equal(runProject(build(b => { b.hat([b.feet('弓步'), b.pose(1)]); }), S, song).dance.feet[0].f, 'lunge');
+  console.log('錄一小段與腳步通過');
+}

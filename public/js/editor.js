@@ -1,10 +1,11 @@
 // 內嵌的 Scratch 編輯器：只建立一次；加上「舞蹈」積木，只留下編舞用得到的積木分類。
 // 做法和 Scratch 機甲研究所的 js/scratch.js 相同，不修改上游的編輯器原始碼。
+import { FEET_KINDS } from './feet.js';
 const ed = { vm: null, ready: null, host: null, store: null, onChange: null };
 export const editor = ed;
 
 const COLOR = { color1: '#d63f7d', color2: '#b02f64', color3: '#8f2450' };
-const FEET = ['律動', '踏步', '定格'];
+const FEET = Object.keys(FEET_KINDS);
 const FX = ['閃光', '煙火', '彩帶', '乾冰'];
 const PARTS = ['主裝甲', '配色', '飾條', '骨架', '光芒', '眼睛'];
 const num = v => ({ type: 'number', defaultValue: v });

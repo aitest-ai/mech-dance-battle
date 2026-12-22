@@ -3,10 +3,11 @@
 // 積木的編譯、運算、變數、清單、函式都沿用對戰的 js/engine.js（只 import，不修改）。
 import { Brain, compileProject, toNum } from './engine.js';
 import { RULES } from './score.js';
+import { FEET_KINDS } from './feet.js';
 
 export const STEP_LIMIT = 20000;   // 最多跑幾步，超過就當成停不下來
 export const MAX_CUES = 2000;
-export const FEET = Object.freeze({ 律動: 'bounce', 踏步: 'step', 定格: 'still' });
+export const FEET = FEET_KINDS;
 export const FX = Object.freeze({ 閃光: 'flash', 煙火: 'firework', 彩帶: 'confetti', 乾冰: 'fog' });
 export const ALL_OPEN = Object.freeze({ feet: true, fx: true, cap: 8 });
 
