@@ -2,6 +2,7 @@
 // 每支舞都是一般的 DanceV1（比賽曲 32 拍），分數由 score.js 照同一套規則算出來，沒有另外給分。
 import { normItem } from './clip.js';
 import { RULES } from './score.js';
+import { buildTeam } from './formation.js';
 
 const mir = v => [-v[0], v[1], v[2]];
 const P = (la, lb, ra, rb, lean = 0, head = 0) => ({ la, lb, ra, rb, lean, head });
@@ -60,8 +61,11 @@ const LIST = [
 ];
 // 幾位選手示範走位、伴舞、燈光和大螢幕。拍子從 1 算起
 const B = b => (b - 1) * RULES.TPB, mv = (...l) => l.map(([b, x, y, d, r]) => ({ t: B(b), ...(d ? { d: d * RULES.TPB } : {}), x, y, r: r ?? 180 }));
+// 隊形：[第幾拍, 事件, 值, 花幾拍]。算法和學生的隊形積木一樣
+const squad = (d, ev) => { const r = buildTeam(ev.map(([b, k, v, n]) => ({ t: B(b), k, v, ...(n ? { d: n * RULES.TPB } : {}) })), d, d.poses, d.gests, 32), o = { crew: r.crew, poses: r.poses, mv: r.ops.map(p => ({ t: p.t, ...(p.d ? { d: p.d } : {}), x: p.v, y: p.w, r: 180, ...(p.l ? { l: 1 } : {}) })) }; if (r.gests.length) o.gests = r.gests; return o; };
 const STAGING = {
-  雷霆阿寶: d => ({ bg: [{ t: 0, k: '霓虹' }], say: [{ t: 0, s: '要打雷囉' }, { t: B(5), s: '' }], crew: [-1, 1].map(s => ({ t: B(9), s0: { x: 0, y: 40, r: 180, s: 85, c: 0, b: 0, g: 0 }, cues: d.cues.filter(c => c.t >= B(9)), feet: [{ t: B(9), f: 'step' }, { t: B(17), f: 'side' }], mv: [{ t: B(9), d: 3 * RULES.TPB, x: s * 175, y: 60, r: 180 }] })) }),
+  雷霆阿寶: d => ({ bg: [{ t: 0, k: '霓虹' }], say: [{ t: 0, s: '要打雷囉' }, { t: B(5), s: '' }], ...squad(d, [[1, 'n', 4], [1, 'form', '箭頭'], [9, 'form', '一字', 2], [9, 'mode', '左右相反'], [17, 'form', '圓形', 2], [17, 'mode', '一起'], [20, 'spin', 360, 5], [27, 'form', 'V字', 2]]) }),
+  薄荷機兵: d => squad(d, [[1, 'n', 5], [1, 'form', '縱隊'], [1, 'mode', '一個接一個'], [13, 'form', '兩排', 2], [13, 'mode', '一起'], [25, 'form', '一字', 2], [25, 'mode', '一個接一個']]),
   深海鯨: () => ({ bg: [{ t: 0, k: '海洋' }], mv: mv([1, -150, 0], [9, 0, -60, 4], [17, 150, 0, 4], [25, 0, -40, 4]) }),
   砂糖風暴: () => ({ bg: [{ t: 0, k: '火焰' }], mv: mv([9, -140, 0, 2], [15, 140, 0, 3], [23, 0, 0, 2], [31, 0, -60, 1.5, 540]) }),
   北極星: () => ({ bg: [{ t: 0, k: '黑白' }, { t: B(17), k: '海洋' }], say: [{ t: B(17), s: '發光' }], ef: [{ t: 0, c: 0, b: -45, g: 0 }, { t: B(17), c: 0, b: 0, g: 0 }], sz: [{ t: B(17), v: 115 }] }),

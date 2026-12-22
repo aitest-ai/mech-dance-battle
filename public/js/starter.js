@@ -57,7 +57,7 @@ export function build(make) {
       { isStage: true, name: 'Stage', variables: vars, lists: {}, broadcasts, blocks: {}, comments: {}, currentCostume: 0, costumes: [BLANK], sounds: [], volume: 100, layerOrder: 0, tempo: 60, videoTransparency: 50, videoState: 'off', textToSpeechLanguage: null },
       { isStage: false, name: '機甲', variables: {}, lists: {}, broadcasts: {}, blocks, comments: {}, currentCostume: 0, costumes: [{ ...BLANK, rotationCenterX: 0, rotationCenterY: 0 }], sounds: [], volume: 100, layerOrder: 1, visible: true, x: 0, y: 0, size: 100, direction: 90, draggable: false, rotationStyle: 'all around' },
     ],
-    monitors: [], extensions: ['dance', 'mechlook', 'music'], meta: { semver: '3.0.0', vm: '0.2.0', agent: 'scratch-mech-lab-dance' },
+    monitors: [], extensions: ['dance', 'team', 'mechlook', 'music'], meta: { semver: '3.0.0', vm: '0.2.0', agent: 'scratch-mech-lab-dance' },
   };
 }
 
@@ -72,7 +72,16 @@ const cos = (b, n) => b.blk('looks_switchcostumeto', { m: { COSTUME: ['looks_cos
 const glide = (b, s, x, y) => b.blk('motion_glidesecstoxy', { n: { SECS: s, X: x, Y: y } }), at = (b, x, y) => b.blk('motion_gotoxy', { n: { X: x, Y: y } });
 const bg = (b, k) => b.blk('looks_switchbackdropto', { m: { BACKDROP: ['looks_backdrops', 'BACKDROP', k] } }), say = (b, t, s) => s ? b.blk('looks_sayforsecs', { s: { MESSAGE: t }, n: { SECS: s } }) : b.blk('looks_say', { s: { MESSAGE: t } });
 const note = (b, n, d) => b.blk('music_playNoteForBeats', { m: { NOTE: ['note', 'NOTE', n] }, n: { BEATS: d } }), eff = (b, k, v) => b.blk('looks_changeeffectby', { f: { EFFECT: k }, n: { CHANGE: v } });
+const form = (b, k, d = 2) => b.blk('team_form', { f: { FORM: k }, n: { BEATS: d } }), mode = (b, k) => b.blk('team_mode', { f: { MODE: k } }), num1 = (b, op, k, v) => b.blk(op, { n: { [k]: v } });
 export const EXAMPLES = [
+  { name: '隊形變換', make: b => {
+    b.hat([num1(b, 'team_count', 'N', 4), form(b, '箭頭', 0), b.repeat(4, [next(b), b.wait(2)])]);
+    b.hat([b.wait(4), form(b, '一字'), b.wait(4), form(b, '圓形'), b.wait(4), b.blk('team_spin', { n: { DEG: 360, BEATS: 6 } }), b.wait(8), form(b, 'V字')]);
+    b.hat([b.wait(8), b.repeat(5, [next(b), b.wait(4)])]);
+  } },
+  { name: '一個接一個', make: b => {
+    b.hat([num1(b, 'team_count', 'N', 6), form(b, '縱隊', 0), mode(b, '一個接一個'), b.repeat(2, [cos(b, 1), b.wait(4), cos(b, 2), b.wait(4)]), form(b, '一字', 3), b.wait(4), b.repeat(3, [cos(b, 1), b.wait(2), cos(b, 2), b.wait(2)])]);
+  } },
   { name: '走位和轉圈', make: b => {
     b.hat([at(b, -120, 0), b.repeat(4, [next(b), b.wait(1)]), glide(b, 2.4, 120, 0), b.repeat(4, [next(b), b.wait(1)]), glide(b, 1.2, 0, -80), b.blk('motion_turnright', { n: { DEGREES: 360 } }), b.wait(2), cos(b, 1)]);
   } },

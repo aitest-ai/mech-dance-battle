@@ -4,6 +4,7 @@
 import { Brain, compileProject, toNum, toBool } from './engine.js';
 import { RULES } from './score.js';
 import { FEET_KINDS } from './feet.js';
+import { TEAM, MINE, buildTeam } from './formation.js';
 import { STAGE, START, COSTUMES, THEMES, SOUNDS, stateOf, foldOps } from './stagecraft.js';
 
 export const STEP_LIMIT = 20000;   // 最多跑幾步，超過就當成停不下來
@@ -42,6 +43,8 @@ class DanceBrain extends Brain {
     this.A.no = k; if (this.A.cues.length < MAX_CUES) this.A.cues.push({ t: Math.round(beat0 * RULES.TPB * 100) / 100, p: k - 1 });
   }
   op(k, v, w, d) { if (this.beat < this.song.beats && this.A.ops.length < MAX_CUES) this.A.ops.push({ t: tk(this.beat), k, v, w, ...(d ? { d: d * RULES.TPB } : {}) }); }
+  // 隊形：先記下來，整支程式跑完再一起算（compile 最後的 buildTeam）
+  team(k, v, w, d) { if (this.beat < this.song.beats && this.tev.length < 300) this.tev.push({ t: tk(this.beat), k, v, ...(w == null ? {} : { w }), ...(d ? { d: Math.max(0, d) * RULES.TPB } : {}) }); }
   state() { return stateOf(this.A.ops, this.A.s0, this.beat * RULES.TPB); }
   num(v) { const n = toNum(v); return Number.isFinite(n) ? n : 0; }
   spot(v) { const s = String(v); if (s === '_random_') return [Math.round(this.rand() * 400 - 200), Math.round(this.rand() * 280 - 140)]; this.warns.add('舞台上沒有滑鼠游標，請改用 x、y 座標。'); return null; }
@@ -129,6 +132,13 @@ class DanceBrain extends Brain {
       case 'looks_cleargraphiceffects': this.tick(); return this.op('clear', 0);
       case 'looks_hide': this.tick(); return this.op('e', 100, 'g');
       case 'looks_show': this.tick(); return this.op('e', 0, 'g');
+      // 隊形
+      case 'team_count': this.tick(); return this.team('n', this.num(ev('N')));
+      case 'team_form': { this.tick(); const f = String((n.f && n.f.FORM) ?? ev('FORM')), i = MINE.indexOf(f); if (i >= 0 && !(this.opts.forms || [])[i]) this.warns.add(`「${f}」還沒有設計，先到「隊形」排好。`); return this.team('form', f, null, this.num(ev('BEATS'))); }
+      case 'team_go': this.tick(); return this.team('go', this.num(ev('X')), this.num(ev('Y')), this.num(ev('BEATS')));
+      case 'team_spin': this.tick(); return this.team('spin', Math.max(-1440, Math.min(1440, this.num(ev('DEG')))), null, Math.max(0.5, this.num(ev('BEATS'))));
+      case 'team_gap': this.tick(); return this.team('gap', this.num(ev('GAP')));
+      case 'team_mode': this.tick(); return this.team('mode', String((n.f && n.f.MODE) ?? ev('MODE')));
       // 音效和音樂：和歌曲一起播放
       case 'sound_play': case 'sound_playuntildone': { this.tick(); const k = String(ev('SOUND_MENU')); if (SOUNDS.includes(k)) this.sound({ k }); if (o === 'sound_playuntildone') this.wait(k === '歡呼' ? 2 : 1); return; }
       case 'music_playDrumForBeats': { this.tick(); this.sound({ dr: Math.max(1, Math.min(18, Math.round(toNum(ev('DRUM'))) || 1)) }); return this.wait(this.num(ev('BEATS'))); }
@@ -164,7 +174,7 @@ class DanceBrain extends Brain {
 }
 
 // project：Scratch 作品（字串或物件）；slots：舞步格（PoseV1 或 null 的陣列）；song：{ bpm, beats }
-// opts：解鎖了哪些東西 { feet, fx, cap }（cap = 能用到舞步幾），沒給就全部打開
+// opts：解鎖了哪些東西 { feet, fx, cap }（cap = 能用到舞步幾）、forms 自己設計的隊形，沒給就全部打開
 // 回傳 { dance, error, warns, steps, concepts, hats, ir, look, slotOf }。error 有值時 dance 是 null。
 // 「機甲外觀」積木（mechlook_*）和 Scratch 機甲研究所的上色積木（mech_set*）完全一樣，改名後交給 engine.js 的 paint() 處理。
 // gslots：手勢格（手勢或 null 的陣列）
@@ -187,7 +197,7 @@ export function runProject(project, slots, song, opts = ALL_OPEN, gslots = []) {
   if ((ir.paint || []).length) { try { const r = new Brain(ir, 1).paint(); if (r && r.look && Object.keys(r.look).length) look = r.look; } catch { /* 上色失敗就用預設外觀 */ } }
   if (!hats) return { dance: null, error: '要先放一個「當音樂開始」積木，機甲才知道從哪裡開始跳。', warns: [], steps: 0, hats, concepts, ir, look };
   const b = new DanceBrain(ir, 1);
-  Object.assign(b, { song, slots, opts: { ...ALL_OPEN, ...opts }, gslots, localIds, fx: [], bg: [], bgi: 0, sayList: [], snd: [], timer0: 0, warns: new Set(), mem: {}, lmem: {}, steps: 0, halt: false, ctx: null });
+  Object.assign(b, { song, slots, opts: { ...ALL_OPEN, ...opts }, gslots, localIds, fx: [], tev: [], bg: [], bgi: 0, sayList: [], snd: [], timer0: 0, warns: new Set(), mem: {}, lmem: {}, steps: 0, halt: false, ctx: null });
   for (const [id, v] of Object.entries(ir.vars || {})) b.mem[id] = v.init;
   for (const [id, v] of Object.entries(ir.lists || {})) b.lmem[id] = v.init.slice();
   const lead = actor(); b.A = lead; b.cast = [lead];
@@ -211,7 +221,13 @@ export function runProject(project, slots, song, opts = ALL_OPEN, gslots = []) {
     const o = { cues: A.cues.map(c => ({ t: c.t, p: map.get(c.p) })).sort(byT), feet: A.feet.sort(byT) }, h = A.hcues.map(c => ({ t: c.t, p: gmap.get(c.p) })).sort(byT); if (h.length) o.hcues = h;
     for (const [k, v] of Object.entries(foldOps(A.ops, A.s0))) if (v.length) o[k] = v; return o;
   };
+  let team = null; const clones = b.cast.length - 1;
+  if (b.tev.length) {
+    const room = STAGE.CREW - Math.min(STAGE.CREW, clones), most = Math.max(0, ...b.tev.filter(e => e.k === 'n').map(e => e.v)); if (most > room) b.warns.add(`台上最多 ${STAGE.CREW} 台伴舞。`); if (!most && b.tev.some(e => e.k === 'form')) b.warns.add('先用「伴舞人數設為」，才看得到隊形。');
+    const L = part(lead); team = buildTeam(b.tev, L, poses, gests, song.beats, b.opts.forms || [], room); lead.ops.push(...team.ops); poses.splice(0, poses.length, ...team.poses); gests.splice(0, gests.length, ...team.gests);
+  }
   const dance = { v: 1, bpm: song.bpm, beats: song.beats, poses, ...part(lead), fx: b.fx.sort(byT) }, crew = b.cast.slice(1).map(A => ({ t: tk(A.born), ...(A.end != null ? { e: tk(A.end) } : {}), s0: A.s0, ...part(A) }));
+  if (team) crew.push(...team.crew);
   if (gests.length && (dance.hcues || crew.some(c => c.hcues))) dance.gests = gests;
   if (crew.length) dance.crew = crew; for (const [k, v] of [['say', b.sayList], ['bg', b.bg], ['snd', b.snd]]) if (v.length) dance[k] = v.sort(byT);
   if (song.id) dance.song = song.id;

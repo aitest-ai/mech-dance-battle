@@ -33,7 +33,7 @@ export const packEntry = e => ({ app: FILE_TAG, v: 1, mech: e.mech, title: e.tit
 export function readEntry(o) {
   try {
     if (!o || o.app !== FILE_TAG || !o.dance) return null; const d = o.dance, mech = text(o.mech, 8), title = text(o.title, 10); if (!mech || !title) return null;
-    const poses = (d.poses || []).slice(0, 12).map(p => normItem('body', p)).filter(Boolean), gests = (d.gests || []).slice(0, 8).map(g => normItem('hand', g)).filter(Boolean), end = 32 * RULES.TPB;
+    const poses = (d.poses || []).slice(0, 24).map(p => normItem('body', p)).filter(Boolean), gests = (d.gests || []).slice(0, 16).map(g => normItem('hand', g)).filter(Boolean), end = 32 * RULES.TPB;
     const cues = (a, n) => (Array.isArray(a) ? a : []).slice(0, 400).map(c => ({ t: +c.t, p: c.p | 0 })).filter(c => c.t >= 0 && c.t < end && c.p >= 0 && c.p < n);
     const marks = (a, k, ok) => (Array.isArray(a) ? a : []).slice(0, 200).map(c => ({ t: +c.t, [k]: c[k] })).filter(c => c.t >= 0 && c.t < end && ok.includes(c[k]));
     const out = { v: 1, song: 'contest', bpm: 100, beats: 32, poses, cues: cues(d.cues, poses.length), feet: marks(d.feet, 'f', Object.values(FEET_KINDS)), fx: marks(d.fx, 'k', ['firework', 'fog', 'confetti', 'flash']) };

@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loadTemplate, makeMech, SLOTS } from './rig.js';
 import { fixBody } from './pose.js';
 import { RELAX, FINGERS, THUMB, aim, fingerAngles, thumbDirs } from './hand.js';
@@ -31,7 +32,7 @@ export function placeCam() {
   const t = Math.tan(rad(cam.fov / 2)); let d = Math.max(1.5 / t, 1.45 / (t * cam.aspect));
   if (V.free) return cam.updateProjectionMatrix();
   if (V.big) { d = Math.max(3.4 / t, 5.6 / (t * cam.aspect)); cam.position.set(0, 2.9, d); cam.lookAt(0, 1.75, 0); }
-  else { const k = V.close, dc = Math.max(0.42 / t, 0.62 / (t * cam.aspect)) + 0.3; const w = V.wide; cam.position.set(0, 1.4 + 0.42 * k + 0.9 * w, (d + (dc - d) * k) * (1 + 0.95 * w)); cam.lookAt(0, 1.24 + 0.48 * k, 0.1 * k); } // V.wide：有走位或伴舞時拉遠
+  else { const k = V.close, dc = Math.max(0.42 / t, 0.62 / (t * cam.aspect)) + 0.3; const w = V.wide; cam.position.set(0, 1.4 + 0.42 * k + 0.9 * w, (d + (dc - d) * k) * (1 + 1.3 * w)); cam.lookAt(0, 1.24 + 0.48 * k, 0.1 * k); } // V.wide：有走位或伴舞時拉遠
   cam.updateProjectionMatrix();
 }
 new ResizeObserver(resize).observe(stage);
@@ -274,6 +275,36 @@ function setLegs(mech, o) {
 
 
 
+/* ---------------- 合併零件：同一節身體、同一種材質的零件併成一塊，畫起來快很多 ---------------- */
+// 會動的節點（關節、手指）各自保留；看不見的零件直接拿掉。同一種外觀的機甲共用合併好的形狀
+const MERGED = new Map();
+function compact(mech, look) {
+  const key = JSON.stringify({ ...(look || {}), name: '' }), root = mech.root, nodes = new Set([root, ...Object.values(mech.J)]), body = nodes.size; // body 之後加進來的是手指
+  for (const k of ['L', 'R']) { const F = mech.fingers[k]; F.f.forEach(f => { nodes.add(f.base); f.js.forEach(j => nodes.add(j)); }); F.t.forEach(t => { nodes.add(t); nodes.add(t.parent); }); }
+  root.updateMatrixWorld(true); const groups = new Map(), drop = [], list = [...nodes];
+  root.traverse(o => {
+    if (!o.isMesh) return; const m = o.material; if (m.transparent || m.map || m.isShaderMaterial || !m.isMeshStandardMaterial) return; // 光束、貼紙不合併
+    let v = true, n = null; for (let q = o; q; q = q.parent) { if (!q.visible) v = false; if (!n && nodes.has(q)) n = q; } drop.push(o); if (!v) return;
+    const id = list.indexOf(n), g = groups.get(id) || new Map(); groups.set(id, g); if (!g.has(m)) g.set(m, []); g.get(m).push(o);
+  });
+  let hit = MERGED.get(key), first = !hit; if (first) MERGED.set(key, hit = { refs: 0, geos: [] }); hit.refs++; let n = 0; const inv = new THREE.Matrix4(), rel = new THREE.Matrix4(), made = [];
+  for (const [id, g] of groups) for (const [m, meshes] of g) {
+    if (first) {
+      inv.copy(list[id].matrixWorld).invert(); const at = ['normal', 'uv', 'color'].filter(a => meshes.every(o => o.geometry.attributes[a]));
+      hit.geos.push(mergeGeometries(meshes.map(o => {
+        const src = o.geometry, q = new THREE.BufferGeometry(); for (const a of ['position', ...at]) { const s = src.attributes[a], A = new Float32Array(s.count * s.itemSize); for (let i = 0; i < s.count; i++) for (let c = 0; c < s.itemSize; c++) A[i * s.itemSize + c] = s.getComponent(i, c); q.setAttribute(a, new THREE.BufferAttribute(A, s.itemSize)); }
+        const ix = src.index ? Array.from(src.index.array) : Array.from({ length: src.attributes.position.count }, (_, i) => i); rel.multiplyMatrices(inv, o.matrixWorld);
+        if (rel.determinant() < 0) for (let i = 0; i < ix.length; i += 3) [ix[i], ix[i + 1]] = [ix[i + 1], ix[i]]; // 鏡像的零件要把正反面翻回來
+        q.setIndex(ix); return q.applyMatrix4(rel);
+      })));
+    }
+    const x = new THREE.Mesh(hit.geos[n++], m); x.receiveShadow = true; x.castShadow = list.indexOf(list[id]) < body; // 手指太細，不另外算影子
+    made.push([list[id], x]);
+  }
+  drop.forEach(o => o.removeFromParent()); made.forEach(([a, x]) => a.add(x)); return key;
+}
+function release(key) { const h = MERGED.get(key); if (h && --h.refs <= 0 && MERGED.size > 20) { h.geos.forEach(g => g.dispose()); MERGED.delete(key); } }
+
 /* ---------------- 一台會跳舞的機甲 ---------------- */
 let TPL = null;
 export async function loadMech() { if (!TPL) { const { default: b64 } = await import('../assets/mechglb.js'); TPL = await loadTemplate(b64); } }
@@ -285,7 +316,7 @@ export class Dancer {
     const mech = this.mech = makeMech(TPL, look || 'hero'); mech.arm = arms();
     SLOTS.forEach(s => mech.setInstalled(s, 1)); // 一定要呼叫：天線拿掉、背翼收起這類設定，要在這一步才會真的藏起來
     mech.J.rifle.visible = false; mech.J.shield.visible = false; // 跳舞不拿武器
-    buildHands(mech); tuneFinish(mech, look && look.finish); scene.add(mech.root);
+    buildHands(mech); tuneFinish(mech, look && look.finish); this.key = compact(mech, look); scene.add(mech.root);
     this.size = 1; this.fxKey = '0,0,0'; this.mats = new Map(); mech.root.traverse(o => { if (o.isMesh && o.material.color && !o.material.transparent && !this.mats.has(o.material)) this.mats.set(o.material, { c: o.material.color.clone(), e: o.material.emissive && o.material.emissive.clone() }); });
   }
   // 顏色、亮度、幻影（和 Scratch 的圖像效果同樣的數字：顏色 200 一圈、亮度 −100～100、幻影 0～100）
@@ -306,7 +337,7 @@ export class Dancer {
   set visible(v) { this.mech.root.visible = v; }
   dispose() {
     const seen = new Set(); this.mech.root.traverse(o => { if (o.isMesh && !seen.has(o.material)) { seen.add(o.material); o.material.dispose(); } });
-    this.mech.dispose(); this.mech = null;
+    release(this.key); this.mech.dispose(); this.mech = null;
   }
 }
 

@@ -144,6 +144,7 @@ body.big #beatLamp{bottom:16px}
   <header>
     <a class="logo" href="#home">機甲街舞大賽</a>
     <button class="tab" id="tabTeach" aria-selected="true">教舞步</button>
+    <button class="tab" id="tabForm" aria-selected="false">隊形</button>
     <button class="tab" id="tabCode" aria-selected="false">編舞</button>
     <button class="tab" id="tabFollow" aria-selected="false">跟跳</button>
     <button class="tab" id="tabContest" aria-selected="false">比賽</button>
@@ -171,11 +172,20 @@ body.big #beatLamp{bottom:16px}
         <div id="slots"></div>
       </div>
     </section>
+    <section id="form" hidden>
+      <div class="fl">
+        <div class="ftop"><h2 id="fname"></h2><span class="fcnt">伴舞<button class="btn ghost" id="fless" aria-label="少一台">−</button><b id="fnum"></b><button class="btn ghost" id="fmore" aria-label="多一台">＋</button>台</span></div>
+        <div class="fwrap"><i>後面</i><div id="fmap"></div><i>觀眾</i></div>
+        <p id="fmsg" role="status"></p>
+        <div class="fbtn"><button class="btn hot" id="fcopy">複製到我的隊形</button><button class="btn ghost" id="fmir">左右對稱</button><button class="btn ghost" id="fclr">重新排</button></div>
+      </div>
+      <div id="fcards"></div>
+    </section>
     <section id="code" hidden><div id="edWait">編輯器準備中</div><div id="edSlot"></div><div id="exBar"><button class="btn hot" id="exBack" hidden>換回我的程式</button><select id="exSel" aria-label="看範例"><option value="">看範例</option></select></div></section>
   </main>
 
   <aside id="side">
-    <div id="stage"><div id="loading">機甲準備中</div><div id="flash"></div><div id="mechName"></div><div id="banner"></div><div id="beatLamp"><s></s><s></s><s></s><s></s></div></div>
+    <div id="stage"><div id="loading">機甲準備中</div><canvas id="radar" width="240" height="180" hidden aria-hidden="true"></canvas><div id="flash"></div><div id="mechName"></div><div id="banner"></div><div id="beatLamp"><s></s><s></s><s></s><s></s></div></div>
     <div id="ctl"><button class="btn hot" id="play">試跳</button><button class="btn ghost" id="stop" disabled>停止</button><button class="btn ghost" id="big">大舞台</button></div>
     <div id="level"><div class="lvTop"><b id="lvName"></b><span id="lvDots"></span></div><p id="lvGoal"></p><p id="lvWhy"></p></div>
     <div id="msg"></div>

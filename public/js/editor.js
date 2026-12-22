@@ -1,6 +1,7 @@
 // 內嵌的 Scratch 編輯器：只建立一次；加上「舞蹈」積木，只留下編舞用得到的積木分類。
 // 做法和 Scratch 機甲研究所的 js/scratch.js 相同，不修改上游的編輯器原始碼。
 import { FEET_KINDS } from './feet.js';
+import { FORMS, MINE, MODES } from './formation.js';
 import { COSTUMES, THEMES, SOUNDS } from './stagecraft.js';
 const ed = { vm: null, ready: null, host: null, store: null, onChange: null };
 export const editor = ed;
@@ -37,6 +38,26 @@ class DanceExtension {
   whenMusic() { return false; }
   pose() {} gest() {} wait() {} hit() {} feet() {} fx() {}
   beat() { return 1; } beats() { return ed.song ? ed.song.beats : 16; } bpm() { return ed.song ? ed.song.bpm : 100; } steps() { return ed.steps || 0; }
+}
+
+// 隊形積木：計算在 formation.js
+class TeamExtension {
+  getInfo() {
+    return {
+      id: 'team', name: '隊形', color1: '#0f9f86', color2: '#0b8570', color3: '#08695a',
+      blocks: [
+        { opcode: 'count', blockType: 'command', text: '伴舞人數設為 [N]', arguments: { N: num(4) } },
+        { opcode: 'form', blockType: 'command', text: '隊形換成 [FORM] 花 [BEATS] 拍', arguments: { FORM: { type: 'string', menu: 'FORM', defaultValue: '箭頭' }, BEATS: num(2) } },
+        { opcode: 'mode', blockType: 'command', text: '伴舞跟著跳 [MODE]', arguments: { MODE: { type: 'string', menu: 'MODE', defaultValue: '一個接一個' } } },
+        '---',
+        { opcode: 'go', blockType: 'command', text: '整隊走到 x: [X] y: [Y] 花 [BEATS] 拍', arguments: { X: num(0), Y: num(0), BEATS: num(2) } },
+        { opcode: 'spin', blockType: 'command', text: '整隊繞圈 [DEG] 度 花 [BEATS] 拍', arguments: { DEG: num(180), BEATS: num(4) } },
+        { opcode: 'gap', blockType: 'command', text: '隊形間距設為 [GAP] %', arguments: { GAP: num(120) } },
+      ],
+      menus: { FORM: { acceptReporters: false, items: [...FORMS, ...MINE] }, MODE: { acceptReporters: false, items: MODES } },
+    };
+  }
+  count() {} form() {} mode() {} go() {} spin() {} gap() {}
 }
 
 // 機甲外觀積木：和 Scratch 機甲研究所的上色積木一樣（compile.js 會把 mechlook_ 改名成 mech_ 交給 engine.js）
@@ -77,17 +98,17 @@ const ALLOW = {
   sound: pre('sound_', 'playuntildone play'), sensing: pre('sensing_', 'timer resettimer'),
   music: pre('music_', 'playDrumForBeats restForBeats playNoteForBeats setInstrument'),
 };
-const KEEP = new Set(['dance', 'mechlook', 'motion', 'looks', 'sound', 'events', 'control', 'sensing', 'operators', 'variables', 'myBlocks', 'music']);
+const KEEP = new Set(['dance', 'team', 'mechlook', 'motion', 'looks', 'sound', 'events', 'control', 'sensing', 'operators', 'variables', 'myBlocks', 'music']);
 const DROP_BLOCKS = new Set();
 function filterToolbox(xml) {
   if (!xml || xml.includes('data-dance-filtered')) return null;
   const doc = new DOMParser().parseFromString(xml, 'text/xml');
   const root = doc.documentElement; if (!root || root.nodeName === 'parsererror') return null;
-  let dance = null;
+  let dance = null, team = null;
   [...root.children].forEach(c => {
     if (c.nodeName !== 'category') return;
     const id = c.getAttribute('toolboxitemid') || c.getAttribute('id') || '';
-    if (id === 'dance') dance = c;
+    if (id === 'dance') dance = c; if (id === 'team') team = c;
     if (!KEEP.has(id)) { c.remove(); return; }
     const allow = ALLOW[id];
     [...c.children].forEach(b => {
@@ -100,7 +121,7 @@ function filterToolbox(xml) {
   // 下拉選單預設選第一個，比較好懂
   const def = { looks_costume: COSTUMES[0], looks_backdrops: THEMES[1], sound_sounds_menu: SOUNDS[0] }; doc.querySelectorAll('shadow').forEach(e => { const v = def[e.getAttribute('type')], f = e.querySelector('field'); if (v && f) f.textContent = v; });
   doc.querySelectorAll('block[type=looks_say] field[name=TEXT],block[type=looks_sayforsecs] field[name=TEXT]').forEach(f => { f.textContent = '大家好'; });
-  if (dance) root.insertBefore(dance, root.firstChild);
+  if (team) root.insertBefore(team, root.firstChild); if (dance) root.insertBefore(dance, root.firstChild);
   root.setAttribute('data-dance-filtered', '1');
   return new XMLSerializer().serializeToString(doc);
 }
@@ -126,7 +147,7 @@ export function mount(slot) {
     const root = GUI.createStandaloneRoot(state, ed.host);
     root.render({ menuBarHidden: true, canSave: false, canEditTitle: false, backpackVisible: false, onVmInit: vm => {
       ed.vm = vm; window.__vm = vm;
-      for (const [id, Ext] of [['dance', DanceExtension], ['mechlook', LookExtension]]) {
+      for (const [id, Ext] of [['dance', DanceExtension], ['team', TeamExtension], ['mechlook', LookExtension]]) {
         try { const em = vm.extensionManager, sn = em._registerInternalExtension(new Ext()); em._loadedExtensions.set(id, sn); } catch (e) { console.error(id + ' extension', e); }
       }
       vm.on('PROJECT_CHANGED', () => ed.onChange && ed.onChange());
@@ -144,7 +165,7 @@ export function mount(slot) {
 export async function loadProject(json) {
   ed.vm.stopAll();
   const pj = typeof json === 'string' ? JSON.parse(json) : json;
-  pj.extensions = Array.from(new Set([...(pj.extensions || []), 'dance', 'mechlook', 'music']));
+  pj.extensions = Array.from(new Set([...(pj.extensions || []), 'dance', 'team', 'mechlook', 'music']));
   // 造型 = 舞步 1～8、背景 = 燈光、音效 = 內建的八種。圖和聲音都用 Scratch 內建的空白檔，下拉選單才會出現名字
   const pop = '83a9787d4cb6f3b7632b4ddfebf74367';
   for (const t of pj.targets || []) {

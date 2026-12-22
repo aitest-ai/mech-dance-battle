@@ -193,3 +193,9 @@ export function averagePose(list) {
   if (g.length * 2 > list.length) { const m = f => g.reduce((s, x) => s + f(x), 0) / g.length; o.lg = { d: m(x => x.d), l: [0, 1, 2].map(i => m(x => x.l[i])), r: [0, 1, 2].map(i => m(x => x.r[i])) }; }
   return normPose(o);
 }
+
+// 左右相反的姿勢
+export function mirrorPose(p) {
+  const m = v => [-v[0], v[1], v[2]], o = { la: m(p.ra), lb: m(p.rb), ra: m(p.la), rb: m(p.lb), lean: -p.lean, head: -p.head };
+  if (p.lg) o.lg = { ...p.lg, l: m(p.lg.r), r: m(p.lg.l) }; return normPose(o);
+}

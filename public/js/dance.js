@@ -14,6 +14,7 @@ import * as FOLLOW_ from './followui.js';
 import { setScore } from './contest.js';
 import { runProject } from './compile.js';
 import { starterProject, EXAMPLES, exampleProject } from './starter.js';
+import * as FORM_ from './formui.js';
 import { cast, actorAt, isStaged, sayAt, themeAt, gait, STAGE } from './stagecraft.js';
 import { SONGS, songById } from './songs.js';
 import { LEVELS, unlocks, slotUnlockLevel, checkLevel } from './levels.js';
@@ -152,7 +153,7 @@ function renderLevel(why, good) {
 /* ---------------- 編譯與時間軸 ---------------- */
 const currentProject = () => S.edReady ? ED.projectJSON() : S.project;
 const slotsForCompile = () => S.slots.map((p, i) => i < U().slots ? p : null);
-function compileNow() { const u = U(); S.compiled = runProject(currentProject(), slotsForCompile(), song(), { feet: u.feet, fx: u.fx, cap: u.slots }, S.gslots.map((g, i) => i < u.slots ? g : null)); syncLook(); return S.compiled; }
+function compileNow() { const u = U(); S.compiled = runProject(currentProject(), slotsForCompile(), song(), { feet: u.feet, fx: u.fx, cap: u.slots, forms: FORM_.getForms() }, S.gslots.map((g, i) => i < u.slots ? g : null)); syncLook(); return S.compiled; }
 const cueCount = c => c.dance.cues.length + (c.dance.hcues || []).length;
 let compT = 0;
 function recompile() { clearTimeout(compT); compT = setTimeout(() => { if (S.playing) return; compileNow(); S.result = null; renderTimeline(); renderMsg(); renderSet(); $('score').classList.remove('on'); $('legend').classList.remove('on'); }, 250); }
@@ -260,24 +261,26 @@ $('exSel').onchange = async e => {
 $('exBack').onclick = async () => { const p = store.get('dance.backup.v1', null); if (!p || !S.edReady || S.playing) return; await ED.loadProject(p); try { localStorage.removeItem('dance.backup.v1'); } catch { /* 存不了就算了 */ } renderEx(); recompile(); };
 renderEx();
 function setTab(tab) {
-  S.tab = tab; $('teach').hidden = tab !== 'teach'; $('code').hidden = tab !== 'code';
+  S.tab = tab; $('teach').hidden = tab !== 'teach'; $('code').hidden = tab !== 'code'; $('form').hidden = tab !== 'form'; $('tabForm').setAttribute('aria-selected', tab === 'form');
+  if (tab === 'form') { S.back = null; FORM_.open(); } else if (S.formOn) { S.formOn = false; S.crew.forEach(d => { d.visible = false; }); S.back = { x: me.x, z: me.z, yaw: 0, at: performance.now() / 1000 }; FORM_.reset(); }
   $('tabTeach').setAttribute('aria-selected', tab === 'teach'); $('tabCode').setAttribute('aria-selected', tab === 'code');
   if (tab === 'code') { openEditor(); setTimeout(() => window.dispatchEvent(new Event('resize')), 50); }
 }
 // 三個地方：首頁（#home）、練習（#teach、#code）、比賽（#contest）
 S.scr = 'studio';
 function route() {
-  const h = location.hash.slice(1), scr = h === 'teach' || h === 'code' ? 'studio' : h === 'contest' || h === 'follow' ? h : 'home';
+  const h = location.hash.slice(1), scr = h === 'teach' || h === 'code' || h === 'form' ? 'studio' : h === 'contest' || h === 'follow' ? h : 'home';
   if (S.playing) endPlay(false); if (S.big) $('big').click();
+  if (scr !== 'studio') { S.crew.forEach(d => { d.visible = false; }); FORM_.radar(null); }
   if (S.scr === 'follow') FOLLOW_.close(); if (S.scr !== 'studio' && S.loaded) SHOW_.leave();
   S.scr = scr; document.body.dataset.scr = scr; $('tabContest').setAttribute('aria-selected', scr === 'contest'); $('tabFollow').setAttribute('aria-selected', scr === 'follow');
-  if (scr === 'studio') { if (me) me.visible = true; setTab(h); } else { $('tabTeach').setAttribute('aria-selected', false); $('tabCode').setAttribute('aria-selected', false); }
+  if (scr === 'studio') { if (me) me.visible = true; setTab(h); } else { $('tabTeach').setAttribute('aria-selected', false); $('tabForm').setAttribute('aria-selected', false); $('tabCode').setAttribute('aria-selected', false); }
   if (!S.loaded) return;
   if (scr !== 'studio') { if (me) me.visible = false; if (scr === 'home') SHOW_.openHome(); else if (scr === 'follow') FOLLOW_.open(); else SHOW_.openContest(); } else renderSet();
   resize();
 }
 addEventListener('hashchange', route);
-$('tabTeach').onclick = () => { location.hash = 'teach'; }; $('tabCode').onclick = () => { location.hash = 'code'; }; $('tabFollow').onclick = () => { if (S.scr === 'follow') { FOLLOW_.close(); FOLLOW_.open(); } else location.hash = 'follow'; }; $('tabContest').onclick = () => { if (S.scr === 'contest') SHOW_.openContest(); else location.hash = 'contest'; };
+$('tabForm').onclick = () => { location.hash = 'form'; }; $('tabTeach').onclick = () => { location.hash = 'teach'; }; $('tabCode').onclick = () => { location.hash = 'code'; }; $('tabFollow').onclick = () => { if (S.scr === 'follow') { FOLLOW_.close(); FOLLOW_.open(); } else location.hash = 'follow'; }; $('tabContest').onclick = () => { if (S.scr === 'contest') SHOW_.openContest(); else location.hash = 'contest'; };
 addEventListener('pagehide', () => { if (S.edReady) store.set('dance.project.v1', JSON.parse(ED.projectJSON())); });
 
 /* ---------------- 鏡頭與姿勢辨識（影像只在這台電腦裡處理，不會上傳） ---------------- */
@@ -529,6 +532,7 @@ function frame(now) {
     const beatF = t / spb, ph = beatF - Math.floor(beatF), b = Math.floor(beatF); beatNow = beatF; pulse = Math.exp(-ph * 5);
     legs = place.legs; led.say = sayAt(P.dance, beatF * RULES.TPB); setTheme(themeAt(P.dance, beatF * RULES.TPB));
     P.acts.slice(1).forEach((a, i) => { const d = S.crew[i], o = actorAt(a, t); d.visible = o.visible; if (!o.visible) return; Object.assign(d, { x: o.x, z: o.z, yaw: o.yaw, size: o.size }); d.setFx(o.c, o.b, o.g); d.apply(dt, o.pose, o.legs, o.gest); });
+    if (isStaged(P.dance)) FORM_.radar([place, ...S.crew.filter((d, i) => i < P.acts.length - 1 && d.mech.root.visible)]);
     const fx = P.dance.fx || []; while (P.fxNext < fx.length && fx[P.fxNext].t <= beatF * RULES.TPB) fireFx(fx[P.fxNext++].k);
     const cells = $('timeline').children; for (let i = 0; i < cells.length; i++) cells[i].classList.toggle('now', i === b);
     const lb = ((b % 4) + 4) % 4; beatLamps.forEach((l, i) => l.classList.toggle('on', i === lb && ph < 0.5));
@@ -537,7 +541,7 @@ function frame(now) {
   const k = snap ? 1 : 1 - Math.exp(-dt * 12);
   S.shown = smoothPose(S.shown, target, k);
   S.shownG = k >= 1 ? tg : lerpGest(S.shownG, tg, k);
-  const wide = S.playing && isStaged(S.playing.dance) ? 1 : 0; if (Math.abs(wide - V.wide) > 0.002) { V.wide += (wide - V.wide) * (1 - Math.exp(-dt * 4)); placeCam(); }
+  const forming = S.tab === 'form' && !S.playing, wide = forming || (S.playing && isStaged(S.playing.dance)) ? 1 : 0; if (Math.abs(wide - V.wide) > 0.002) { V.wide += (wide - V.wide) * (1 - Math.exp(-dt * 4)); placeCam(); }
   if (S.big) close = 0; if (Math.abs(close - V.close) > 0.002) { V.close += (close - V.close) * (1 - Math.exp(-dt * 5)); placeCam(); }
   if (S.testLegs) legs = footwork(...S.testLegs); // 自動測試用
   // 轉身：換外觀時轉一圈；拖著轉；跳舞時一律面向前方
@@ -550,6 +554,11 @@ function frame(now) {
     const B = S.back, far = Math.max(0.3, Math.hypot(B.x, B.z) / (STAGE.WALK * 0.7), Math.abs(B.yaw) / 4), at = s => { const u = Math.max(0, Math.min(1, (s - B.at - 0.5) / far)), k = 1 - u * u * (3 - 2 * u); return { x: B.x * k, z: B.z * k, yaw: B.yaw * k }; }, o = at(time);
     mx = o.x; mz = o.z; yaw += o.yaw; const g = gait(at, time); if (g.w > 0) legs = g.legs; if (time > B.at + far + 1.2 || S.tab === 'teach') S.back = null;
   }
+  if (forming) { // 隊形頁：大家走到排好的位置
+    S.formOn = true; const L = FORM_.places(time); while (S.crew.length < L.length - 1) S.crew.push(new Dancer(S.compiled && S.compiled.look));
+    S.crew.forEach((d, i) => { const o = L[i + 1]; d.visible = !!o; if (!o) return; Object.assign(d, { x: o.x, z: o.z, yaw: 0, size: 1 }); d.setFx(0, 0, 0); d.apply(dt, REST, o.legs, RELAX); }); if (L[0]) { mx = L[0].x; mz = L[0].z; legs = L[0].legs; }
+  }
+  if (!S.playing || !isStaged(S.playing.dance)) FORM_.radar(null);
   me.x = mx; me.z = mz; focus.x = mx; me.yaw = yaw; me.apply(dt, S.shown, legs, S.shownG);
   tickStage(dt, time, { pulse, beatF: beatNow, playing: !!S.playing }); if (!rec) tuneQuality(now - lastFrame);
   // 電腦比較慢時，錄影中先不畫 3D，把力氣留給辨識，錄到的動作才會順
@@ -560,6 +569,7 @@ function frame(now) {
 (async () => {
   route(); renderSongs(); renderLevel(); renderSlots(); compileNow(); renderTimeline(); renderMsg();
   await loadMech(); S.loaded = true; S.lookKey = '__'; syncLook();
+  FORM_.init({ store, onEdit: () => recompile() });
   SHOW_.initShow({ store, go: h => { location.hash = h; }, myEntry: () => store.get('dance.entry.v1', null) });
   FOLLOW_.init({ store, cam: { start: async () => (S.camReady && video.srcObject ? true : startCamera()), error: () => S.camErr, canvas: overlay, mirror: () => S.cam.mirror }, go: h => { location.hash = h; } });
   $('loading').remove(); route(); renderSet(); resize();
@@ -567,4 +577,4 @@ function frame(now) {
 })();
 
 // 給自動測試與接手的人用
-window.__dance = { S, ED, DEMO_G, setMode, setPanel, peekG: g => { S.peek = { gest: normItem('hand', g), from: performance.now(), until: Infinity }; }, applyPose: (...a) => applyPose(me.mech, ...a), footwork, SHOW, view, show: SHOW_, follow: FOLLOW_, route, renderSet, THREE, C, CAL, tickCalib, startCalib, get mech() { return me.mech; }, buildMech: l => { S.lookKey = JSON.stringify(l); buildMech(l); }, setSlot, useDemo, play, setTab, compileNow, scoreDance, fireFx, peek: p => { S.peek = { pose: clampPose(p), until: Infinity }; }, get passed() { return passed; } };
+window.__dance = { S, ED, DEMO_G, setMode, setPanel, peekG: g => { S.peek = { gest: normItem('hand', g), from: performance.now(), until: Infinity }; }, applyPose: (...a) => applyPose(me.mech, ...a), footwork, SHOW, view, show: SHOW_, follow: FOLLOW_, form: FORM_, route, renderSet, THREE, C, CAL, tickCalib, startCalib, get mech() { return me.mech; }, buildMech: l => { S.lookKey = JSON.stringify(l); buildMech(l); }, setSlot, useDemo, play, setTab, compileNow, scoreDance, fireFx, peek: p => { S.peek = { pose: clampPose(p), until: Infinity }; }, get passed() { return passed; } };

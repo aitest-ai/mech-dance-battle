@@ -4,7 +4,8 @@ import { CONTEST, STAGES, setMoves, setScore, readEntry, packEntry, addEntries, 
 import { RULES, poseAt, gestAt } from './score.js';
 import { RELAX } from './hand.js';
 import { footwork } from './feet.js';
-import { cast, actorAt, gait, sayAt, themeAt } from './stagecraft.js';
+import { radar } from './formui.js';
+import { cast, actorAt, gait, sayAt, themeAt, isStaged } from './stagecraft.js';
 import { songById } from './songs.js';
 import { startSong, cheer, audio } from './music.js';
 import { normPose, lerpPose } from './pose.js';
@@ -54,11 +55,13 @@ const SHOT = {
   low: x => ({ p0: [x - 1.7, 0.5, 5.0], p1: [x + 1.3, 0.5, 5.0], l: [x, 1.4, 0] }),
   side: x => ({ p0: [x + 3.3, 1.7, 4.3], p1: [x + 2.1, 1.6, 4.9], l: [x, 1.25, 0] }),
   near: x => ({ p0: [x - 0.7, 1.7, 3.7], p1: [x - 0.2, 1.65, 3.4], l: [x, 1.55, 0] }),
+  team: x => ({ p0: [-1.8, 0.65, 6.2], p1: [1.8, 0.65, 6.2], l: [0, 1.45, 0] }), // 隊形：正面低角度、從上往下看
+  over: x => ({ p0: [-0.8, 6.4, 8.4], p1: [0.8, 6.4, 8.4], l: [0, 0.5, -0.2] }),
   podium: () => ({ p0: [-0.8, 1.75, 9.6], p1: [0.8, 1.75, 9.6], l: [0, 1.5, 0] }),
 };
-const ORDER = ['front', 'low', 'wide', 'side', 'front', 'near', 'wide', 'low'], DUET = ['wide', 'low', 'wide', 'front'], TEAM = ['wide', 'low', 'wide', 'front', 'wide', 'low', 'wide', 'wide'];
+const ORDER = ['front', 'low', 'wide', 'side', 'front', 'near', 'wide', 'low'], DUET = ['wide', 'low', 'wide', 'front'], TEAM = ['wide', 'over', 'team', 'over', 'wide', 'team', 'over', 'wide'];
 function aimCam(name, x, k, z = 0) {
-  const s = SHOT[name](x), asp = cam.aspect, far = Math.max(1, Math.min(2.3, (name === 'podium' || name === 'wide' ? 1.45 : 0.95) / asp)), e = k * k * (3 - 2 * k);
+  const s = SHOT[name](x), asp = cam.aspect, far = Math.max(1, Math.min(2.3, (name === 'podium' || name === 'wide' || name === 'team' || name === 'over' ? 1.45 : 0.95) / asp)), e = k * k * (3 - 2 * k);
   scene.fog.near = 12 * far; scene.fog.far = 30 * far; crowd.visible = asp > 1; // 直的螢幕鏡頭要退很遠，觀眾會擋住舞台，就不畫
   const p = s.p0.map((v, i) => mix(v, s.p1[i], CALM ? 0.5 : e)); cam.position.set(s.l[0] + (p[0] - s.l[0]) * far, Math.max(0.35, s.l[1] + (p[1] - s.l[1]) * far), p[2] * far + z); cam.lookAt(s.l[0], s.l[1], s.l[2] + z);
 }
@@ -86,6 +89,7 @@ export function frame(dt, now) {
     const team = one === c ? c.acts.slice(1) : []; while (c.crew.length < team.length) { const d = new Dancer(c.e.dance.look); pool.set(`${c.e.id}#${c.crew.length}`, d); c.crew.push(d); }
     c.crew.forEach((d, n) => { const q = team[n] && actorAt(team[n], t, { base: at, k: 1 }); d.visible = !!(q && q.visible); if (!q || !q.visible) return; Object.assign(d, { x: q.x, z: q.z, yaw: q.yaw, size: q.size }); d.setFx(q.c, q.b, q.g); d.apply(dt, q.pose, q.legs, q.gest); });
   });
+  radar(one && isStaged(one.e.dance) ? [{ x: one.now.x, z: one.now.z }, ...one.crew.filter(d => d.mech.root.visible)] : null);
   led.say = one ? sayAt(one.e.dance, beatF * RULES.TPB) : ''; setTheme(one ? themeAt(one.e.dance, beatF * RULES.TPB) : '經典');
   // 鏡頭：每 8 拍（合跳每 4 拍）切一次
   let name = T.shotName, x = 0, z = 0, k = (time * 0.05) % 1; const span = T.seg && T.seg.who && T.seg.who.length > 1 ? 4 : 8;
@@ -95,7 +99,7 @@ export function frame(dt, now) {
     if (T.lock || T.over) { name = T.lock || 'wide'; k = 0.5; }
   } else if (T.focusOn != null && T.cast[T.focusOn]) x = T.cast[T.focusOn].now.x;
   T.cx = T.cx == null || name !== T.lastShot ? x : T.cx + (x - T.cx) * (1 - Math.exp(-dt * 3)); T.cz = name !== T.lastShot ? z : T.cz + (z - T.cz) * (1 - Math.exp(-dt * 3)); T.lastShot = name; // 機甲走動時，鏡頭慢慢跟上
-  aimCam(name || 'wide', T.cx, name === T.shotName && !T.seg ? 0.5 + 0.5 * Math.sin(time * 0.25) : Math.min(1, k), name === 'wide' ? 0 : T.cz); focus.x = x;
+  aimCam(name || 'wide', T.cx, name === T.shotName && !T.seg ? 0.5 + 0.5 * Math.sin(time * 0.25) : Math.min(1, k), name === 'wide' || name === 'team' || name === 'over' ? 0 : T.cz); focus.x = x;
   tickStage(dt, time, { pulse, beatF, playing });
   // 倒數與進度
   const cue = T.seg ? (beatF < 0 ? String(Math.min(4, Math.ceil(-beatF))) : '') : ''; if (cue !== lastCue) { lastCue = cue; $('cue').textContent = cue; }
@@ -259,7 +263,7 @@ function fight(a, b, n) {
     if (key !== shown) { shown = key; led.img = { cv: figs[q], x: 0.5, y: 0.4, h: 0.74 }; led.text = [0, 1].map(k => ({ t: show ? `${Math.round(R[k].hits[q].like * 100)}%` : '？', x: k ? 0.82 : 0.18, y: 0.36, size: 0.3, w: 0.3, color: k ? RIGHT : LEFT })); crowd.paint(null); }
     const e = i ? b : a, h = R[i].hits[q]; return poseAt(e.result.sim, h.beat * 0.6 + 1e-6);
   };
-  const MID = { x: 0, z: 0.2, yaw: 0 }, side = (s, near) => (near ? { x: s * DX(), z: 0, yaw: -s * 0.12 } : { x: s * DX() * 2.05, z: -1.5, yaw: -s * 0.45 }); // 輪到的人走到中間，另一個人退到旁邊
+  const MID = { x: 0, z: 0.2, yaw: 0 }, side = (s, near) => (near ? { x: s * DX(), z: 0, yaw: -s * 0.12 } : { x: s * Math.max(DX() * 2.05, 3.9), z: -1.7, yaw: -s * 0.55 }); // 輪到的人走到中間，另一個人退到旁邊
   const end = () => ballot(a, b, n); $('skip').hidden = false; $('skip').onclick = () => { if (T.queue.length) nextSeg(); else { hush(); end(); } };
   playQueue([
     { who: [0], beats: 32, marks: [MID, side(1)], start: () => turn(0) }, { who: [1], beats: 32, marks: [side(-1), MID], start: () => turn(1) },
@@ -314,7 +318,7 @@ function viewAward() {
   setTimeout(() => step(2), 500);
 }
 
-export function leave() { hush(); revealing++; T.loop = null; T.cast.forEach(c => { c.d.visible = false; c.crew.forEach(d => { d.visible = false; }); }); T.cast = []; clearStage(); crowd.visible = false; V.free = false; V.shift = V.up = 0; scene.fog.near = 12; scene.fog.far = 30; focus.x = 0; resize(); }
+export function leave() { hush(); revealing++; T.loop = null; T.cast.forEach(c => { c.d.visible = false; c.crew.forEach(d => { d.visible = false; }); }); T.cast = []; clearStage(); crowd.visible = false; V.free = false; V.shift = V.up = 0; scene.fog.near = 12; scene.fog.far = 30; radar(null); focus.x = 0; resize(); }
 export function initShow(o) {
   ({ store, go, myEntry } = o); round = clampR(store.get('dance.round.v1', 1)); const k = store.get('dance.class.v1', null); if (k && k.v === 1) { K.list = k.list || []; K.marks = k.marks || {}; K.on = !!k.on && K.list.length > 0; } reload(); loadState();
   $('steps').onclick = e => { const b = e.target.closest('[data-step]'); if (b && !b.disabled) openContest(b.dataset.step); };

@@ -129,3 +129,6 @@ export function nextMode(st, now, { size = 0, body = false }) {
   if (want === st.mode) return { mode: st.mode, since: 0 };
   const since = st.since || now; return now - since >= (want === 'hand' ? VIEW.HOLD_IN : VIEW.HOLD_OUT) ? { mode: want, since: 0 } : { mode: st.mode, since };
 }
+
+// 左右相反的手勢
+export const mirrorGest = g => { const m = h => h && { ...h, a: [-h.a[0], h.a[1], h.a[2]], n: [-h.n[0], h.n[1], h.n[2]] }; return normGest({ l: m(g.r), r: m(g.l) }); };

@@ -8,7 +8,7 @@ import { RULES, simulate, poseAt, gestAt } from './score.js';
 import { footwork, withLegs } from './feet.js';
 import { armsOnly } from './pose.js';
 
-export const STAGE = Object.freeze({ X: 240, Y: 180, UNIT: 0.008, WALK: 1.7, SPIN: 300, STEP: 0.3, CREW: 4, SAY: 12, KEYS: 400, SND: 600, SIZE: [50, 130] }); // 1 點 = 0.8 公分；走路最快每秒 1.7 公尺；轉身最快每秒 300 度；每 0.3 秒換一隻腳
+export const STAGE = Object.freeze({ X: 240, Y: 180, UNIT: 0.011, WALK: 2.2, SPIN: 300, STEP: 0.3, CREW: 6, SAY: 12, KEYS: 400, SND: 600, SIZE: [50, 130] }); // 1 點 = 1.1 公分；走路最快每秒 2.2 公尺；轉身最快每秒 300 度；每 0.3 秒換一隻腳
 export const COSTUMES = Array.from({ length: 8 }, (_, i) => `舞步 ${i + 1}`);
 export const THEMES = ['經典', '火焰', '海洋', '森林', '霓虹', '黑白'];
 export const SOUNDS = ['拍手', '歡呼', '大鼓', '小鼓', '哨子', '刮碟', '雷射', '鈴鐺'];
@@ -37,7 +37,7 @@ export function foldOps(ops, init = START) {
   const s = { ...init }, mv = [], sz = [], ef = [], put = (list, o) => { const l = list[list.length - 1]; if (l && l.t === o.t && !l.d && !o.d) list[list.length - 1] = o; else if (list.length < STAGE.KEYS) list.push(o); };
   for (const o of sorted(ops)) {
     const old = `${s.x},${s.y},${s.r}`; applyOp(s, o);
-    if (MOVE.has(o.k)) { if (o.d || old !== `${s.x},${s.y},${s.r}` || (mv.length && mv[mv.length - 1].t === o.t)) put(mv, { t: o.t, ...(o.d ? { d: r2(o.d) } : {}), x: r2(s.x), y: r2(s.y), r: r2(s.r) }); }
+    if (MOVE.has(o.k)) { if (o.d || old !== `${s.x},${s.y},${s.r}` || (mv.length && mv[mv.length - 1].t === o.t)) put(mv, { t: o.t, ...(o.d ? { d: r2(o.d) } : {}), x: r2(s.x), y: r2(s.y), r: r2(s.r), ...(o.l ? { l: 1 } : {}) }); }
     else if (SIZE.has(o.k)) put(sz, { t: o.t, v: r2(s.s) }); else put(ef, { t: o.t, c: r2(s.c), b: r2(s.b), g: r2(s.g) });
   }
   return { mv, sz, ef };
@@ -50,12 +50,12 @@ export function runPath(mv, s0, spt, born = -Infinity) {
   for (const m of mv || []) {
     const need = Math.max(Math.hypot(m.x - cur.x, m.y - cur.y) * U / STAGE.WALK, Math.abs(m.r - cur.r) / STAGE.SPIN), want = m.t * spt;
     const dur = m.d ? Math.max(need, m.d * spt) : need, start = Math.max(m.d ? want : want - dur, free);
-    if (dur > 1e-6) segs.push({ a: start, b: start + dur, from: cur, to: { x: m.x, y: m.y, r: m.r } }); cur = { x: m.x, y: m.y, r: m.r }; free = start + dur;
+    if (dur > 1e-6) segs.push({ a: start, b: start + dur, from: cur, to: { x: m.x, y: m.y, r: m.r }, l: m.l }); cur = { x: m.x, y: m.y, r: m.r }; free = start + dur;
   }
   return { s0: { x: s0.x, y: s0.y, r: s0.r }, segs };
 }
 export function placeAt(path, sec) {
-  let p = path.s0; for (const g of path.segs) { if (sec < g.a) break; if (sec >= g.b) { p = g.to; continue; } const u = (sec - g.a) / (g.b - g.a), k = u * u * (3 - 2 * u), m = f => g.from[f] + (g.to[f] - g.from[f]) * k; p = { x: m('x'), y: m('y'), r: m('r') }; break; }
+  let p = path.s0; for (const g of path.segs) { if (sec < g.a) break; if (sec >= g.b) { p = g.to; continue; } const u = (sec - g.a) / (g.b - g.a), k = g.l ? u : u * u * (3 - 2 * u), m = f => g.from[f] + (g.to[f] - g.from[f]) * k; p = { x: m('x'), y: m('y'), r: m('r') }; break; }
   return { x: p.x * STAGE.UNIT, z: -p.y * STAGE.UNIT, yaw: rad(180 - p.r) };
 }
 // 走路的腳：踩在地上的腳固定在地板上的同一點，另一隻腳跨到下一步。at(sec) → { x, z, yaw }，公尺和弧度
@@ -105,7 +105,7 @@ export const themeAt = (d, tick) => { const o = lastAt(d.bg, tick); return o ? o
 const num = (v, a, b, def = 0) => (Number.isFinite(+v) ? clamp(+v, a, b) : def), arr = (a, n) => (Array.isArray(a) ? a.slice(0, n) : []).filter(o => o && typeof o === 'object');
 export function cleanStage(d, end, cues, feet) {
   const out = {}, ok = o => +o.t >= 0 && +o.t < end, S = STAGE;
-  const keys = o => { const r = {}, mv = arr(o.mv, S.KEYS).filter(ok).map(m => ({ t: +m.t, ...(+m.d > 0 ? { d: num(m.d, 0, end) } : {}), x: num(m.x, -S.X, S.X), y: num(m.y, -S.Y, S.Y), r: num(m.r, -36000, 36000, 180) })), sz = arr(o.sz, S.KEYS).filter(ok).map(m => ({ t: +m.t, v: num(m.v, ...S.SIZE, 100) })), ef = arr(o.ef, S.KEYS).filter(ok).map(m => ({ t: +m.t, c: num(m.c, -1e4, 1e4), b: num(m.b, -100, 100), g: num(m.g, 0, 100) })); if (mv.length) r.mv = mv; if (sz.length) r.sz = sz; if (ef.length) r.ef = ef; return r; };
+  const keys = o => { const r = {}, mv = arr(o.mv, S.KEYS).filter(ok).map(m => ({ t: +m.t, ...(+m.d > 0 ? { d: num(m.d, 0, end) } : {}), x: num(m.x, -S.X, S.X), y: num(m.y, -S.Y, S.Y), r: num(m.r, -36000, 36000, 180), ...(m.l ? { l: 1 } : {}) })), sz = arr(o.sz, S.KEYS).filter(ok).map(m => ({ t: +m.t, v: num(m.v, ...S.SIZE, 100) })), ef = arr(o.ef, S.KEYS).filter(ok).map(m => ({ t: +m.t, c: num(m.c, -1e4, 1e4), b: num(m.b, -100, 100), g: num(m.g, 0, 100) })); if (mv.length) r.mv = mv; if (sz.length) r.sz = sz; if (ef.length) r.ef = ef; return r; };
   Object.assign(out, keys(d));
   const say = arr(d.say, 200).filter(ok).map(o => ({ t: +o.t, s: String(o.s ?? '').replace(/[\u0000-\u001f]/g, '').slice(0, S.SAY) })), bg = arr(d.bg, 200).filter(o => ok(o) && THEMES.includes(o.k)).map(o => ({ t: +o.t, k: o.k }));
   const snd = arr(d.snd, S.SND).filter(ok).map(o => SOUNDS.includes(o.k) ? { t: +o.t, k: o.k } : o.dr ? { t: +o.t, dr: num(o.dr, 1, 18, 1) | 0 } : o.n != null ? { t: +o.t, n: num(o.n, 0, 130, 60), d: num(o.d, 0.05, 16, 1), i: num(o.i, 1, 21, 1) | 0 } : null).filter(Boolean);
