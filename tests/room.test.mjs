@@ -50,6 +50,8 @@ await calm(); console.log('四個人看到同一份', P[0].k.doc.size);
   await calm(); for (let m = 0; m < 4; m++) sound(blocksOf(P[0].k.doc, m)); console.log('同時亂改 480 次、隨機斷線後，四份完全一樣'); }
 { // 刪除和修改撞在一起：刪除為準，兩邊都一樣
   const [a, b] = P, k = 'b:1:hit'; a.k.put([[k, { opcode: 'dance_wait', inputs: {}, fields: {}, topLevel: true, x: 1, y: 1 }]]); await calm(); a.k.put([[k, null]]); a.k.flush(); b.k.put([[k, { opcode: 'dance_wait', inputs: {}, fields: {}, topLevel: true, x: 90, y: 1 }]]); b.k.flush(); await calm(); assert.ok(!a.k.doc.has(k), '刪除為準'); a.k.put([[k, { opcode: 'dance_wait', inputs: {}, fields: {}, topLevel: true, x: 5, y: 1 }]]); await calm(); assert.ok(b.k.doc.has(k), '知道被刪了再放回來，可以'); }
+{ // 四個人同時點同一列鼓的不同格子：全部都要留下；同時有人取消也要算
+  P[0].k.put([['t:0:0', 0]]); await calm(); for (let k = 0; k < 16; k++) { const p = P[k % 4]; p.k.put([['t:0:0', (p.k.doc.get('t:0:0') || 0) | (1 << k)]]); if (k % 3 === 0) await wait(25); } await calm(); assert.equal(P[0].k.doc.get('t:0:0'), 65535, '同一列都留下'); P[1].k.put([['t:0:0', P[1].k.doc.get('t:0:0') & ~2]]); P[2].k.put([['t:0:0', P[2].k.doc.get('t:0:0') & ~4]]); await calm(); assert.equal(P[3].k.doc.get('t:0:0'), 65535 & ~6, '同時取消'); console.log('同一列同時點，格子都有留下'); }
 { // 離線改，連回來補送；別人同時也改了別的地方
   const [a, b] = P; a.k.open = () => {}; a.k.ws.close(); await until(() => !a.k.up); a.k.put([['s:1', { f: 'V字', c: 2 }]]); b.k.put([['s:2', { f: '縱隊', c: 1 }]]); await wait(300); delete a.k.open; a.k.open(); await calm(); assert.equal(b.k.doc.get('s:1').f, 'V字'); assert.equal(a.k.doc.get('s:2').f, '縱隊'); }
 { // 版本：存一版、亂刪、換回來
