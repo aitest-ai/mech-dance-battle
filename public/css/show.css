@@ -189,3 +189,9 @@ body.big #pages{display:none}
 @media (max-width:1240px){#tune{grid-template-columns:1fr}#tune .tr .chip{flex:1 1 0}#tnGrid{gap:2px}.gc{height:32px}.rn{line-height:32px}}
 @media (max-width:900px){#tune{position:static}#tnOrd{grid-template-columns:repeat(4,1fr)}}
 .chip[aria-pressed="true"]{border-color:var(--cy);background:#52f6ff1f;color:var(--cy)}
+
+/* 小組賽 */
+.tnm{display:flex;align-items:center;gap:8px;font-size:14px;color:#c9d6e6}.tnm input{width:9.5em;min-height:40px;padding:0 10px;background:#07090d;border:1px solid var(--line);color:#fff;font-size:16px}
+.codes{display:grid;grid-template-columns:1fr auto;gap:8px}.codes input{min-height:50px;min-width:0;padding:0 12px;background:#07090d;border:1px solid #4a5d75;color:#fff;font:700 22px var(--hud);letter-spacing:.06em}.codes input::placeholder{font:400 16px "Noto Sans TC",sans-serif;letter-spacing:0;color:var(--mute)}
+.bk.sm{grid-template-columns:repeat(2,minmax(0,360px));grid-template-areas:"m4 m7" "m5 m6"}#toTeams[hidden]{display:none!important}
+@media (max-width:900px){.bk.sm{grid-template-columns:1fr;grid-template-areas:"m4" "m5" "m6" "m7"}}

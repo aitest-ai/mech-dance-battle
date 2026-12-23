@@ -1,8 +1,9 @@
 // 合舞的作品（純函式，Node 也能跑）：整組共用一張「鍵 → 值」的表。規格見 docs/SPEC.md 第 8.3 節。
-//   n 幾台機甲　p:0～7 舞步　g:0～7 手勢　f:0～3 自己的隊形　s:0～7 流程（每段 8 拍）　o、t:… 自己做的歌（tune.js）　b:<機甲>:<積木代號>　v:<角色>:<變數代號>
+//   n 幾台機甲　w 隊名　p:0～7 舞步　g:0～7 手勢　f:0～3 自己的隊形　s:0～7 流程（每段 8 拍）　o、t:… 自己做的歌（tune.js）　b:<機甲>:<積木代號>　v:<角色>:<變數代號>
 // 積木存成 scratch-vm 裡面的樣子（inputs 是 { name, block, shadow }），一塊積木一個鍵，兩個人改不同的積木就不會互相蓋掉。
 import { build } from './starter.js';
-import { FORMS, MINE, slots, assign, cleanForm } from './formation.js';
+import { FORMS, MINE, slots, cleanForm } from './formation.js';
+import { STAGE } from './stagecraft.js';
 import { normItem, itemDistance } from './clip.js';
 import { cleanTune, presetList, tuneSong } from './tune.js';
 import { songById } from './songs.js';
@@ -30,6 +31,7 @@ export function cleanVal(k, v) {
   if (a === 'n') return Math.max(1, Math.min(ROOM.MECHS, v | 0)); if (a === 'p') return normItem('body', v); if (a === 'g') return normItem('hand', v); if (a === 'f') return cleanForm(v);
   if (a === 's') return isObj(v) && [...FORMS, ...MINE].includes(v.f) ? { f: v.f, c: Math.max(0, Math.min(ROOM.MECHS - 1, v.c | 0)), k: KINDS[v.k] ? v.k : 'all' } : null;
   if (a === 'b') return cleanBlock(v, k.slice(4));
+  if (a === 'w') return typeof v === 'string' ? str(v.replace(/[\u0000-\u001f\u007f]/g, '').trim(), 8) || null : null; // 隊名
   if (a === 'o' || a === 't') return cleanTune(k, v);
   if (a === 'v') return isObj(v) && ['', 'list', 'broadcast_msg'].includes(v.type) ? { name: str(v.name, 40), type: v.type } : null;
   return null;
@@ -97,8 +99,21 @@ export const stepsOf = (doc, k) => Array.from({ length: 8 }, (_, i) => doc.get(`
 // 內建隊形置中：雙數台時主角不會剛好在正中間，整隊往旁邊移一點才不會偏一邊
 export function spots(f, n, forms) { const P = slots({ form: f, n: n - 1, cx: 0, cy: 0, rot: 0, gap: 1 }, forms); if (MINE.includes(f)) return P; const x = P.map(p => p[0]), m = Math.round((Math.max(...x) + Math.min(...x)) / 2); return P.map(p => [p[0] - m, p[1]]); }
 // 每一段每台站在哪裡。中間那台站第 0 個位置，其他人走不會撞到、又最短的路
-export function places(flow, n, forms) {
-  let cur = null; return flow.map(seg => { const c = Math.min(n - 1, seg.c), P = spots(seg.f, n, forms), _ = seg.k === 'solo' && n > 1 && (P[0] = [P[0][0], Math.max(-150, Math.min(...P.map(p => p[1])) - 70)]), rest = [...Array(n).keys()].filter(i => i !== c), k = cur && n > 1 ? assign(rest.map(i => cur[i]), P.slice(1), [cur[c], P[0]]) : rest.map((_, j) => j), out = []; out[c] = P[0]; rest.forEach((i, j) => { out[i] = P[1 + k[j]]; }); return (cur = out); });
+const PERM = { 0: [[]], 1: [[0]], 2: [[0, 1], [1, 0]], 3: [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] }, SAFE = 58, ease = u => u * u * (3 - 2 * u);
+// 全部的人從 A 走到 B，late 裡的人晚一拍出發：路上最近的距離
+function closest(A, B, late, spb) {
+  const mv = A.map((a, i) => { const len = Math.hypot(B[i][0] - a[0], B[i][1] - a[1]); return { s: late & (1 << i) ? spb : 0, d: Math.max(ROOM.WALK * spb, len * STAGE.UNIT / STAGE.WALK) }; }), end = Math.max(...mv.map(m => m.s + m.d)); let m = Infinity;
+  for (let k = 0; k <= 24; k++) { const t = end * k / 24, P = A.map((a, i) => { const u = ease(Math.max(0, Math.min(1, (t - mv[i].s) / mv[i].d))); return [a[0] + (B[i][0] - a[0]) * u, a[1] + (B[i][1] - a[1]) * u]; }); for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) m = Math.min(m, Math.hypot(P[i][0] - P[j][0], P[i][1] - P[j][1])); } return m;
+}
+// 回傳每一段每台的位置 out[i] = [x, y]，out.late = 晚一拍出發的人（位元）
+export function places(flow, n, forms, spb = 0.6) {
+  let cur = null; return flow.map(seg => {
+    const c = Math.min(n - 1, seg.c), P = spots(seg.f, n, forms), rest = [...Array(n).keys()].filter(i => i !== c); if (seg.k === 'solo' && n > 1) P[0] = [P[0][0], Math.max(-150, Math.min(...P.map(p => p[1])) - 70)];
+    const put = k => { const out = []; out[c] = P[0]; rest.forEach((i, j) => { out[i] = P[1 + k[j]]; }); return out; }; if (!cur) return (cur = put(rest.map((_, j) => j)));
+    const all = PERM[n - 1].map(k => { const B = put(k); return { B, len: B.reduce((s, q, i) => s + Math.hypot(q[0] - cur[i][0], q[1] - cur[i][1]), 0) }; }).sort((a, b) => a.len - b.len); let best = null;
+    search: for (let late = 0; late < 1 << n; late++) for (const o of all) { const gap = Math.min(SAFE, closest(cur, o.B, late, spb)); if (!best || gap > best.gap) best = { gap, late, B: o.B }; if (gap >= SAFE) break search; } // 大家同時走就好的先選，再選路最短的
+    best.B.late = best.late; return (cur = best.B);
+  });
 }
 // 輪流跳：從站中間的那台開始，8 拍盡量平分
 export const turnsOf = (n, c) => { let t = 0; return Array.from({ length: n }, (_, j) => { const d = Math.floor(ROOM.SEG_BEATS / n) + (j < ROOM.SEG_BEATS % n ? 1 : 0), o = { who: (c + j) % n, a: t, z: t + d }; t += d; return o; }); };
@@ -106,10 +121,10 @@ export const turnsOf = (n, c) => { let t = 0; return Array.from({ length: n }, (
 export const partsOf = (flow, n, i) => flow.flatMap((s, k) => { const t0 = k * ROOM.SEG_BEATS, c = Math.min(n - 1, s.c); return s.k === 'all' ? [['all', t0, t0 + ROOM.SEG_BEATS]] : s.k === 'solo' ? (c === i ? [['mine', t0, t0 + ROOM.SEG_BEATS]] : []) : turnsOf(n, c).filter(x => x.who === i).map(x => ['mine', t0 + x.a, t0 + x.z]); });
 export const compileOne = (doc, i, song) => runProject(projectOf(doc, i), stepsOf(doc, 'p'), song, { feet: true, fx: true, cap: 8, forms: [], parts: partsOf(flowOf(doc), countOf(doc), i) }, stepsOf(doc, 'g'));
 export function compileTeam(doc, song) {
-  const n = countOf(doc), P = places(flowOf(doc), n, formsOf(doc)), list = Array.from({ length: n }, (_, i) => compileOne(doc, i, song));
+  const n = countOf(doc), P = places(flowOf(doc), n, formsOf(doc), 60 / song.bpm), list = Array.from({ length: n }, (_, i) => compileOne(doc, i, song));
   const acts = list.map((c, i) => {
     const d = c.dance ? { ...c.dance } : { v: 1, bpm: song.bpm, beats: song.beats, poses: [], cues: [], feet: [], fx: [] }, mv = []; delete d.crew; let q = P[0][i];
-    for (let s = 1; s < P.length; s++) if (P[s][i][0] !== q[0] || P[s][i][1] !== q[1]) { q = P[s][i]; mv.push({ t: s * ROOM.SEG_BEATS * TPB, d: ROOM.WALK * TPB, x: q[0], y: q[1], r: 180 }); }
+    for (let s = 1; s < P.length; s++) if (P[s][i][0] !== q[0] || P[s][i][1] !== q[1]) { q = P[s][i]; mv.push({ t: (s * ROOM.SEG_BEATS + (P[s].late >> i & 1)) * TPB, d: ROOM.WALK * TPB, x: q[0], y: q[1], r: 180 }); }
     d.mv = mv; d.s0 = { x: P[0][i][0], y: P[0][i][1] }; return d;
   });
   acts.forEach((d, i) => { d.slot = list[i].slotOf || []; });

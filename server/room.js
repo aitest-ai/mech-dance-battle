@@ -3,7 +3,7 @@
 import { DurableObject } from 'cloudflare:workers';
 
 const MAX_VAL = 24000, MAX_KEYS = 6000, MAX_MSG = 900000, MAX_MEM = 10, KEEP_DAYS = 60, SNAP_MS = 180000, SNAP_MAX = 40, DEAD_MAX = 1500;
-const KEY = /^(n|[pg]:[0-7]|f:[0-3]|s:[0-7]|o|t:[0-3]:(\d|1[0-2])|b:[0-3]:[^\u0000-\u001f]{1,60}|v:[0-4]:[^\u0000-\u001f]{1,80})$/;
+const KEY = /^(n|[pg]:[0-7]|f:[0-3]|s:[0-7]|o|w|t:[0-3]:(\d|1[0-2])|b:[0-3]:[^\u0000-\u001f]{1,60}|v:[0-4]:[^\u0000-\u001f]{1,80})$/;
 const secOf = k => (k[0] === 'b' ? k.slice(0, 3) : k[0] === 'v' ? 'v' : k[0] === 'p' || k[0] === 'g' ? 'p' : 'm'); // 一個區塊存成一列，少寫幾列
 const OKHOST = h => /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(h) || h === 'mech-dance-battle.vercel.app' || /^mech-dance-battle-[a-z0-9-]+\.vercel\.app$/.test(h);
 const name = s => [...String(s ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').trim()].slice(0, 6).join('') || '同學';
@@ -18,9 +18,10 @@ export default {
       for (let i = 0; i < 8; i++) { const code = String(100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000); if (await env.ROOM.get(env.ROOM.idFromName(code)).claim()) return json({ ok: true, code }); }
       return json({ ok: false, why: 'full' }, 503);
     }
-    const m = u.pathname.match(/^\/(has|ws)\/(\d{6})$/); if (!m) return json({ ok: false }, 404);
+    const m = u.pathname.match(/^\/(has|ws|doc)\/(\d{6})$/); if (!m) return json({ ok: false }, 404);
     const room = env.ROOM.get(env.ROOM.idFromName(m[2]));
     if (m[1] === 'has') return json({ ok: await room.has() });
+    if (m[1] === 'doc') { const doc = await room.peek(); return json(doc ? { ok: true, doc } : { ok: false }); } // 老師收小組作品
     if (req.headers.get('Upgrade') !== 'websocket') return json({ ok: false }, 426);
     return room.fetch(req);
   },
@@ -33,6 +34,7 @@ export class Room extends DurableObject {
   }
   // 沒開過的代碼不建表，才不會被亂猜的人塞滿空房間
   async has() { return (await this.ctx.storage.get('open')) === 1; }
+  async peek() { if (!(await this.has())) return null; this.load(); return this.doc(); }
   async claim() { if (await this.has()) return false; this.db.exec('CREATE TABLE IF NOT EXISTS sec(k TEXT PRIMARY KEY, v TEXT)'); this.db.exec('CREATE TABLE IF NOT EXISTS ver(id INTEGER PRIMARY KEY, t INTEGER, who TEXT, data TEXT)'); await this.ctx.storage.put('open', 1); await this.renew(true); return true; }
   async renew(force) { const now = Date.now(); if (!force) { this.exp ??= await this.ctx.storage.getAlarm(); if (this.exp && this.exp - now > (KEEP_DAYS - 1) * 864e5) return; } this.exp = now + KEEP_DAYS * 864e5; await this.ctx.storage.setAlarm(this.exp); }
   async alarm() { for (const w of this.ctx.getWebSockets()) w.close(4004, 'expired'); await this.ctx.storage.deleteAlarm(); await this.ctx.storage.deleteAll(); this.secs = null; }

@@ -87,9 +87,10 @@ export const STAGES = [...Array(4).fill('八強賽'), '準決賽', '準決賽', 
 const winner = m => m && (m.win === 'a' ? m.a : m.b), loser = m => m && (m.win === 'a' ? m.b : m.a);
 // done：已經打完的場次（照順序，每場 { a, b, win, … }）。回傳 8 場的對戰表，還不知道對手的是 null
 export function bracket(top8, done) {
-  const M = seedBracket(top8).map((m, i) => done[i] || m), get = i => done[i];
+  const small = top8.length <= 4, M = small ? [null, null, null, null] : seedBracket(top8).map((m, i) => done[i] || m), get = i => done[i]; // 只有 4 支時沒有八強賽
+  if (small) M.push(done[4] || { a: top8[0], b: top8[3] }, done[5] || { a: top8[1], b: top8[2] });
   const next = (i, a, b) => done[i] || { a: a || null, b: b || null };
-  M.push(next(4, winner(get(0)), winner(get(1))), next(5, winner(get(2)), winner(get(3))));
+  if (!small) M.push(next(4, winner(get(0)), winner(get(1))), next(5, winner(get(2)), winner(get(3))));
   M.push(next(6, loser(get(4)), loser(get(5))), next(7, winner(get(4)), winner(get(5))));
   return M;
 }
@@ -102,7 +103,7 @@ export function crowdVotes(a, b, seed, n = CONTEST.CROWD) {
 // 一場對決：系統分 45（海選的 60 分換算）+ 指定動作 15 + 現場票 40。同分比系統分，再比節拍準度，再同分左邊贏
 // set：兩邊的指定動作分數
 export function judge(a, b, votes, set = [0, 0]) {
-  const n = votes[0] + votes[1], v = votes.map(x => (n ? CONTEST.BATTLE_VOTE * x / n : CONTEST.BATTLE_VOTE / 2)), sys = [a, b].map(e => e.auto / 60 * CONTEST.BATTLE_SYS);
+  const n = votes[0] + votes[1], v = votes.map(x => (n ? CONTEST.BATTLE_VOTE * x / n : CONTEST.BATTLE_VOTE / 2)), sys = [a, b].map(e => e.own ?? e.auto / 60 * CONTEST.BATTLE_SYS); // 小組賽：個人表現 45，指定動作的 15 分換成默契
   const total = [0, 1].map(i => r1(sys[i] + set[i] + v[i]));
   const d = total[0] - total[1] || a.auto - b.auto || a.beat - b.beat || 1;
   return { a: a.id, b: b.id, votes, vote: v.map(r1), set, sys: sys.map(r1), total, win: d > 0 ? 'a' : 'b' };
@@ -111,7 +112,7 @@ export function judge(a, b, votes, set = [0, 0]) {
 export function awards(done, votes, marks) {
   if (done.length < 8) return null; let pop = null, idea = null;
   if (votes) pop = Object.entries(votes).sort((a, b) => b[1].rate - a[1].rate || b[1].votes - a[1].votes || (a[0] < b[0] ? -1 : 1))[0][0];
-  else { const s = {}; for (const m of done) [m.a, m.b].forEach((id, i) => { const n = m.votes[0] + m.votes[1]; if (n) { const o = s[id] ||= { v: 0, n: 0 }; o.v += m.votes[i]; o.n += n; } }); const r = Object.entries(s).sort((a, b) => b[1].v / b[1].n - a[1].v / a[1].n || b[1].v - a[1].v); pop = r.length ? r[0][0] : null; }
+  else { const s = {}; for (const m of done) if (m) [m.a, m.b].forEach((id, i) => { const n = m.votes[0] + m.votes[1]; if (n) { const o = s[id] ||= { v: 0, n: 0 }; o.v += m.votes[i]; o.n += n; } }); const r = Object.entries(s).sort((a, b) => b[1].v / b[1].n - a[1].v / a[1].n || b[1].v - a[1].v); pop = r.length ? r[0][0] : null; }
   if (marks) { const r = Object.entries(marks).filter(([, m]) => m[0] > 0).sort((a, b) => b[1][0] - a[1][0] || markOf(b[1]) - markOf(a[1])); idea = r.length ? r[0][0] : null; }
   return { top: [winner(done[7]), loser(done[7]), winner(done[6])], popular: pop, idea };
 }

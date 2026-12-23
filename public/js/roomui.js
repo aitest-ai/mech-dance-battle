@@ -65,7 +65,7 @@ function full() { const S = D.S; sg = songOf(L.doc); TUNE_.refresh(); S.slots = 
 function changed(keys, far) {
   if (!solo) return; const has = c => keys.some(k => k[0] === c), S = D.S; if (has('o') || has('t')) { sg = songOf(L.doc); TUNE_.refresh(); if (has('o')) D.refreshSong(); if (!has('o') && keys.every(k => k[0] === 't')) return; }
   if (far) { CO.remote(keys); if (has('p') || has('g')) { S.slots = stepsOf(L.doc, 'p'); S.gslots = stepsOf(L.doc, 'g'); D.renderSlots(); } if (has('f') || has('n')) FORM_.refresh(formsOf(L.doc), countOf(L.doc) - 1); }
-  if (has('n')) { FORM_.refresh(formsOf(L.doc), countOf(L.doc) - 1); fixPage(); } if (has('n') || has('s') || has('f')) drawFlow(); refresh();
+  if (has('n')) { FORM_.refresh(formsOf(L.doc), countOf(L.doc) - 1); fixPage(); } if (has('n') || has('s') || has('f') || has('w')) drawFlow(); refresh();
 }
 const refresh = () => { D.recompile(); clearTimeout(teamT); teamT = setTimeout(rebuild, team ? 260 : 0); };
 function rebuild() {
@@ -92,7 +92,7 @@ function drawPages() { // 內容沒變就不重畫，正要按的按鈕才不會
 /* ---------------- 流程頁 ---------------- */
 const pic = (p, c) => `<svg viewBox="-260 -200 520 400" aria-hidden="true"><rect x="-240" y="-180" width="480" height="360"/>${p.map(([x, y], i) => `<circle cx="${x}" cy="${-y}" r="36" fill="${c ? c[i] : i ? '#8a9bb0' : '#e8eef6'}"/>${c ? `<text x="${x}" y="${-y + 16}">${i + 1}</text>` : ''}`).join('')}</svg>`;
 function drawFlow() {
-  if (!solo || !team) return; const F = flowOf(L.doc), n = countOf(L.doc), forms = formsOf(L.doc), cur = F[seg], key = JSON.stringify([F, n, forms, seg, team.places]); if (key === flKey && $('segs').children.length) return; flKey = key; $('flNum').textContent = n; $('flLess').disabled = n <= 1; $('flMore').disabled = n >= ROOM.MECHS;
+  if (!solo || !team) return; const F = flowOf(L.doc), n = countOf(L.doc), forms = formsOf(L.doc), cur = F[seg], key = JSON.stringify([F, n, forms, seg, team.places, L.doc.get('w')]); if (key === flKey && $('segs').children.length) return; flKey = key; if (document.activeElement !== $('flTeam')) $('flTeam').value = L.doc.get('w') || ''; $('flNum').textContent = n; $('flLess').disabled = n <= 1; $('flMore').disabled = n >= ROOM.MECHS;
   $('segs').innerHTML = F.map((s, i) => `<button class="sg" data-s="${i}" aria-pressed="${i === seg}"><b>第 ${i + 1} 段</b><small>${i * 8 + 1}～${i * 8 + 8} 拍</small>${pic(team.places[i] || [], TINT)}<span>${KINDS[s.k]}</span><span class="ppl"></span></button>`).join('');
   $('flName').textContent = `第 ${seg + 1} 段`; $('flMidT').textContent = { all: '站中間的機甲', turn: '誰先跳', solo: '誰的個人秀' }[cur.k]; $('flKind').innerHTML = Object.entries(KINDS).map(([k, t]) => `<button class="chip" data-k="${k}" aria-pressed="${k === cur.k}">${t}</button>`).join(''); $('flMid').innerHTML = Array.from({ length: n }, (_, i) => `<button data-c="${i}" aria-pressed="${i === Math.min(n - 1, cur.c)}" style="--c:${TINT[i]}">${i + 1}</button>`).join('');
   $('flForms').innerHTML = [...FORMS, ...MINE.filter((_, i) => forms[i])].map(f => `<button class="fcard" data-f="${f}" aria-pressed="${f === cur.f}">${pic(spots(f, n, forms))}<b>${f}</b></button>`).join('');
@@ -157,7 +157,7 @@ export function init(o) {
   $('rmVer').onclick = () => { if (!L.up) return toast('現在沒有網路，等連上再試。'); if (CO.bound()) CO.capture(); L.flush(); $('vrList').textContent = ''; $('verDlg').showModal(); L.send({ t: 'vers' }); }; $('vrMark').onclick = () => L.send({ t: 'mark' }); $('vrOk').onclick = () => $('verDlg').close(); $('rmOut').onclick = () => { leave(); location.hash = 'team'; };
   $('segs').onclick = e => { const b = e.target.closest('[data-s]'); if (!b) return; seg = +b.dataset.s; drawFlow(); sendAt(); };
   const edit = p => { const c = flowOf(L.doc)[seg]; put([[`s:${seg}`, { ...c, ...p }]]); }; $('flMid').onclick = e => { const b = e.target.closest('[data-c]'); if (b) edit({ c: +b.dataset.c }); }; $('flKind').onclick = e => { const b = e.target.closest('[data-k]'); if (b) edit({ k: b.dataset.k }); }; $('flForms').onclick = e => { const b = e.target.closest('[data-f]'); if (b) edit({ f: b.dataset.f }); };
-  $('flLess').onclick = () => put([['n', Math.max(1, countOf(L.doc) - 1)]]); $('flMore').onclick = () => put([['n', Math.min(ROOM.MECHS, countOf(L.doc) + 1)]]);
+  $('flTeam').onchange = e => { const v = e.target.value.trim(); put([['w', v || null]]); }; $('flLess').onclick = () => put([['n', Math.max(1, countOf(L.doc) - 1)]]); $('flMore').onclick = () => put([['n', Math.min(ROOM.MECHS, countOf(L.doc) + 1)]]);
   const back = ses.get('dance.in'); if (back && /^#(teach|code|form|flow|tune)$/.test(location.hash)) join(back, D.store.get('dance.nick.v1', '') || '同學').catch(() => { ses.set('dance.in', null); location.hash = 'team'; });
 }
 export const state = () => ({ L, page, seg, team, P, code, dancers, CO });
