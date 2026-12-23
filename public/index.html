@@ -147,6 +147,7 @@ body.big #beatLamp{bottom:16px}
     <button class="tab" id="tabForm" aria-selected="false">隊形</button>
     <button class="tab" id="tabFlow" aria-selected="false">流程</button>
     <button class="tab" id="tabCode" aria-selected="false">編舞</button>
+    <button class="tab" id="tabTune" aria-selected="false">音樂</button>
     <button class="tab" id="tabTeam" aria-selected="false">合舞</button>
     <button class="tab" id="tabFollow" aria-selected="false">跟跳</button>
     <button class="tab" id="tabContest" aria-selected="false">比賽</button>
@@ -189,7 +190,17 @@ body.big #beatLamp{bottom:16px}
         <div class="ftop"><h2>整支舞的流程</h2><span class="fcnt">機甲<button class="btn ghost" id="flLess" aria-label="少一台">−</button><b id="flNum"></b><button class="btn ghost" id="flMore" aria-label="多一台">＋</button>台</span></div>
         <div id="segs"></div>
       </div>
-      <div><h2 id="flName"></h2><h3>站中間的機甲</h3><div id="flMid"></div><h3>隊形</h3><div id="flForms"></div></div>
+      <div><h2 id="flName"></h2><h3>怎麼跳</h3><div id="flKind"></div><h3 id="flMidT"></h3><div id="flMid"></div><h3>隊形</h3><div id="flForms"></div></div>
+    </section>
+    <section id="tune" hidden>
+      <div class="tl">
+        <div class="ftop"><h2>做音樂</h2><div id="tnPat" role="group" aria-label="選段落"></div></div>
+        <div class="gwrap"><div id="tnGrid"></div></div>
+        <div class="fbtn"><button class="btn hot" id="tnOne"></button><button class="btn ghost" id="tnClr">清空這一段</button><button class="btn ghost" id="tnEx">換一首範例</button><button class="btn ghost" id="tnBack" hidden>換回來</button></div>
+        <h3>整首歌</h3><div id="tnOrd"></div>
+        <div class="fbtn"><button class="btn hot" id="tnAll"></button><div id="tnLen" role="group" aria-label="歌曲長度"></div></div>
+      </div>
+      <div class="tr"><h3>前四拍的和弦</h3><div id="tnA"></div><h3>後四拍的和弦</h3><div id="tnB"></div><h3>伴奏</h3><div id="tnS"></div><h3>旋律的聲音</h3><div id="tnV"></div><h3>速度</h3><div class="spd"><button class="btn ghost" id="tnSlow" aria-label="慢一點">−</button><b id="tnBpm"></b><button class="btn ghost" id="tnFast" aria-label="快一點">＋</button></div><button class="btn hot" id="tnUse"></button></div>
     </section>
     <section id="code" hidden><div id="pages" role="group" aria-label="選機甲"></div><div id="edWait">編輯器準備中</div><div id="edSlot"></div><div id="exBar"><button class="btn hot" id="exBack" hidden>換回我的程式</button><select id="exSel" aria-label="看範例"><option value="">看範例</option></select></div></section>
   </main>
@@ -200,6 +211,7 @@ body.big #beatLamp{bottom:16px}
     <div id="level"><div class="lvTop"><b id="lvName"></b><span id="lvDots"></span></div><p id="lvGoal"></p><p id="lvWhy"></p></div>
     <div id="msg"></div>
     <div id="setBox" hidden><div class="hd"><b id="setName"></b><em id="setPt"></em></div><div class="fg"><canvas id="set0" width="150" height="150" role="img"></canvas><canvas id="set1" width="150" height="150" role="img"></canvas><canvas id="set2" width="150" height="150" role="img"></canvas></div></div>
+    <div id="tres"></div>
     <div id="timeline"></div>
     <div id="legend"><span><i style="background:var(--ok)"></i>準</span><span><i style="background:var(--or)"></i>慢了</span><span><i style="background:var(--red)"></i>沒跳到</span></div>
     <div id="score"></div>

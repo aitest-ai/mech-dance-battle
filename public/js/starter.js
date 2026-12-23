@@ -17,6 +17,8 @@ export function build(make) {
   const msg = name => { const mid = Object.keys(broadcasts).find(k => broadcasts[k] === name) || (() => { const k = id('msg'); broadcasts[k] = name; return k; })(); return [name, mid]; };
   const b = {
     hat: ids => top(B('dance_whenMusic'), ids),
+    all: ids => top(B('dance_whenAll'), ids),
+    mine: ids => top(B('dance_whenMine'), ids),
     flag: ids => top(B('event_whenflagclicked'), ids),
     when: (name, ids) => top(B('event_whenbroadcastreceived', { fields: { BROADCAST_OPTION: msg(name) } }), ids),
     hit: (beat, step) => num(num(B('dance_hit'), 'BEAT', beat), 'STEP', step),

@@ -27,7 +27,7 @@ class DanceBrain extends Brain {
   wait(beats) {
     if (!(beats > 0)) return;
     this.beat += beats;
-    if (this.beat >= this.song.beats) throw new SongEnd();
+    if (this.beat >= Math.min(this.song.beats, this.limit)) throw new SongEnd(); // limit：合舞時「當大家一起跳」「當輪到我」到這一段結束
   }
   gest(beat0, no) { // 手勢：跟舞步是分開的一軌
     const k = Math.round(toNum(no)), G = this.gslots, has = k >= 1 && k <= G.length;
@@ -155,6 +155,7 @@ class DanceBrain extends Brain {
         case 'dance_beat': return Math.round((this.beat + 1) * 1e4) / 1e4;
         case 'dance_beats': return this.song.beats;
         case 'dance_bpm': return this.song.bpm;
+        case 'dance_part': return this.part;
         case 'dance_steps': return this.slots.filter(Boolean).length;
       }
       return 0;
@@ -187,23 +188,26 @@ export function runProject(project, slots, song, opts = ALL_OPEN, gslots = []) {
       if (!t.isStage) localIds.push(...Object.keys(t.variables || {}));
       for (const b of Object.values(t.blocks || {})) {
         if (b.opcode === 'control_start_as_clone') Object.assign(b, { opcode: 'event_whenbroadcastreceived', fields: { BROADCAST_OPTION: ['__clone', null] } });
+        else if (b.opcode === 'dance_whenAll' || b.opcode === 'dance_whenMine') Object.assign(b, { opcode: 'event_whenbroadcastreceived', fields: { BROADCAST_OPTION: [b.opcode === 'dance_whenAll' ? '__all' : '__mine', null] } });
         else if (b.opcode === 'event_whenbackdropswitchesto') Object.assign(b, { opcode: 'event_whenbroadcastreceived', fields: { BROADCAST_OPTION: ['__bg:' + String((b.fields.BACKDROP || [''])[0]), null] } });
       }
     }
     ir = compileProject(pj);
   } catch (e) { return { dance: null, error: '程式讀不出來，請重新整理網頁再試一次。', warns: [], steps: 0 }; }
-  const hats = (ir.start || []).length, concepts = ir.stats && ir.stats.concepts;
+  const calls = k => (ir.msgs || {})['__' + k] || [], hats = (ir.start || []).length + (opts.parts ? calls('all').length + calls('mine').length : 0), concepts = ir.stats && ir.stats.concepts;
   let look = null;
   if ((ir.paint || []).length) { try { const r = new Brain(ir, 1).paint(); if (r && r.look && Object.keys(r.look).length) look = r.look; } catch { /* 上色失敗就用預設外觀 */ } }
-  if (!hats) return { dance: null, error: '要先放一個「當音樂開始」積木，機甲才知道從哪裡開始跳。', warns: [], steps: 0, hats, concepts, ir, look };
+  if (!hats) return { dance: null, error: opts.parts ? '先放一個「當大家一起跳」或「當輪到我」，機甲才知道什麼時候跳。' : '要先放一個「當音樂開始」積木，機甲才知道從哪裡開始跳。', warns: [], steps: 0, hats, concepts, ir, look };
   const b = new DanceBrain(ir, 1);
-  Object.assign(b, { song, slots, opts: { ...ALL_OPEN, ...opts }, gslots, localIds, fx: [], tev: [], bg: [], bgi: 0, sayList: [], snd: [], timer0: 0, warns: new Set(), mem: {}, lmem: {}, steps: 0, halt: false, ctx: null });
+  Object.assign(b, { song, slots, opts: { ...ALL_OPEN, ...opts }, gslots, localIds, fx: [], tev: [], bg: [], bgi: 0, sayList: [], snd: [], timer0: 0, limit: Infinity, part: song.beats, warns: new Set(), mem: {}, lmem: {}, steps: 0, halt: false, ctx: null });
   for (const [id, v] of Object.entries(ir.vars || {})) b.mem[id] = v.init;
   for (const [id, v] of Object.entries(ir.lists || {})) b.lmem[id] = v.init.slice();
   const lead = actor(); b.A = lead; b.cast = [lead];
   let timeout = false, error = null;
-  for (const script of ir.start) {
-    b.beat = 0; b.A = lead;
+  // 合舞的每一段（opts.parts = [['all' 或 'mine', 第幾拍開始, 第幾拍結束], …]）接在「當音樂開始」後面，照時間順序跑
+  const runs = [...(ir.start || []).map(s => [s, 0, Infinity]), ...(opts.parts || []).flatMap(([k, a, z]) => calls(k).map(s => [s, a, z]))];
+  for (const [script, from, to] of runs) {
+    b.beat = from; b.A = lead; b.limit = to; b.part = to === Infinity ? song.beats : to - from;
     try { b.exec(script, { args: {} }, 'start'); }
     catch (e) {
       if (e instanceof TooLong) { timeout = true; break; }

@@ -16,6 +16,7 @@ import { runProject } from './compile.js';
 import { starterProject, EXAMPLES, exampleProject } from './starter.js';
 import * as FORM_ from './formui.js';
 import * as ROOM_ from './roomui.js';
+import * as TUNE_ from './tuneui.js';
 import { cast, actorAt, isStaged, sayAt, themeAt, gait, STAGE } from './stagecraft.js';
 import { SONGS, songById } from './songs.js';
 import { LEVELS, unlocks, slotUnlockLevel, checkLevel } from './levels.js';
@@ -167,6 +168,7 @@ function renderMsg(extra) {
 function renderTimeline() {
   const n = song().beats, c = S.compiled, tl = $('timeline');
   if (tl.children.length !== n) tl.innerHTML = Array.from({ length: n }, (_, b) => `<div class="tc" title="第 ${b + 1} 拍"></div>`).join('');
+  if (ROOM_.on()) queueMicrotask(() => ROOM_.on() && ROOM_.shade());
   const cells = [...tl.children]; cells.forEach(el => { el.className = 'tc'; el.textContent = ''; delete el.dataset.m; });
   if (!c || !c.dance) return;
   const rank = { ok: 1, late: 2, miss: 3 }, row = (cues, marks, slotOf, cls0, items) => (cues || []).forEach((cue, i) => {
@@ -185,7 +187,7 @@ function banner(html, ms = 2600) { $('banner').innerHTML = html; $('banner').cla
 function play() {
   if (S.playing) return;
   if (ROOM_.on()) return ROOM_.playHere();
-  const c = compileNow(); S.result = null; renderTimeline(); $('score').classList.remove('on'); $('legend').classList.remove('on');
+  TUNE_.close(); const c = compileNow(); S.result = null; renderTimeline(); $('score').classList.remove('on'); $('legend').classList.remove('on');
   renderMsg(); if (c.error || !cueCount(c)) return;
   const result = scoreDance(c.dance), music = startSong(song(), COUNT_IN, 0.75, c.dance.snd), acts = cast(c.dance, result.sim);
   while (S.crew.length < acts.length - 1) S.crew.push(new Dancer(S.compiled.look));
@@ -264,7 +266,7 @@ $('exSel').onchange = async e => {
 $('exBack').onclick = async () => { const p = store.get('dance.backup.v1', null); if (!p || !S.edReady || S.playing) return; await ED.loadProject(p); try { localStorage.removeItem('dance.backup.v1'); } catch { /* 存不了就算了 */ } renderEx(); recompile(); };
 renderEx();
 function setTab(tab) {
-  S.tab = tab; $('teach').hidden = tab !== 'teach'; $('code').hidden = tab !== 'code'; $('form').hidden = tab !== 'form'; $('flow').hidden = tab !== 'flow'; $('tabFlow').setAttribute('aria-selected', tab === 'flow'); $('tabForm').setAttribute('aria-selected', tab === 'form');
+  S.tab = tab; $('teach').hidden = tab !== 'teach'; $('code').hidden = tab !== 'code'; $('form').hidden = tab !== 'form'; $('flow').hidden = tab !== 'flow'; $('tune').hidden = tab !== 'tune'; $('tabTune').setAttribute('aria-selected', tab === 'tune'); if (tab === 'tune') TUNE_.open(); else TUNE_.close(); $('tabFlow').setAttribute('aria-selected', tab === 'flow'); $('tabForm').setAttribute('aria-selected', tab === 'form');
   if (tab === 'form') { S.back = null; FORM_.open(); } else if (S.formOn) { S.formOn = false; S.crew.forEach(d => { d.visible = false; }); S.back = { x: me.x, z: me.z, yaw: 0, at: performance.now() / 1000 }; FORM_.reset(); }
   $('tabTeach').setAttribute('aria-selected', tab === 'teach'); $('tabCode').setAttribute('aria-selected', tab === 'code');
   if (ROOM_.on()) { S.formOn = false; if (me && !ROOM_.playing()) me.visible = tab === 'teach'; ROOM_.tab(tab); if (tab === 'teach') recompile(); }
@@ -273,8 +275,9 @@ function setTab(tab) {
 // 三個地方：首頁（#home）、練習（#teach、#code）、比賽（#contest）
 S.scr = 'studio';
 function route() {
-  const h = location.hash.slice(1), scr = h === 'teach' || h === 'code' || h === 'form' || (h === 'flow' && ROOM_.on()) ? 'studio' : h === 'contest' || h === 'follow' ? h : /^team|^flow/.test(h) ? 'team' : 'home';
+  const h = location.hash.slice(1), scr = h === 'teach' || h === 'code' || h === 'form' || h === 'tune' || (h === 'flow' && ROOM_.on()) ? 'studio' : h === 'contest' || h === 'follow' ? h : /^team|^flow/.test(h) ? 'team' : 'home';
   if (scr !== 'studio' && ROOM_.on()) ROOM_.leave();
+  if (scr !== 'studio') TUNE_.close();
   if (S.playing) endPlay(false); if (S.big) $('big').click();
   if (scr !== 'studio') { S.crew.forEach(d => { d.visible = false; }); FORM_.radar(null); }
   if (S.scr === 'follow') FOLLOW_.close(); if (S.scr !== 'studio' && S.loaded) SHOW_.leave();
@@ -285,7 +288,7 @@ function route() {
   resize();
 }
 addEventListener('hashchange', route);
-$('tabTeam').onclick = () => { location.hash = 'team'; }; $('tabFlow').onclick = () => { location.hash = 'flow'; }; $('tabForm').onclick = () => { location.hash = 'form'; }; $('tabTeach').onclick = () => { location.hash = 'teach'; }; $('tabCode').onclick = () => { location.hash = 'code'; }; $('tabFollow').onclick = () => { if (S.scr === 'follow') { FOLLOW_.close(); FOLLOW_.open(); } else location.hash = 'follow'; }; $('tabContest').onclick = () => { if (S.scr === 'contest') SHOW_.openContest(); else location.hash = 'contest'; };
+$('tabTune').onclick = () => { location.hash = 'tune'; }; $('tabTeam').onclick = () => { location.hash = 'team'; }; $('tabFlow').onclick = () => { location.hash = 'flow'; }; $('tabForm').onclick = () => { location.hash = 'form'; }; $('tabTeach').onclick = () => { location.hash = 'teach'; }; $('tabCode').onclick = () => { location.hash = 'code'; }; $('tabFollow').onclick = () => { if (S.scr === 'follow') { FOLLOW_.close(); FOLLOW_.open(); } else location.hash = 'follow'; }; $('tabContest').onclick = () => { if (S.scr === 'contest') SHOW_.openContest(); else location.hash = 'contest'; };
 addEventListener('pagehide', () => { if (S.edReady && !ROOM_.on()) store.set('dance.project.v1', JSON.parse(ED.projectJSON())); });
 
 /* ---------------- 鏡頭與姿勢辨識（影像只在這台電腦裡處理，不會上傳） ---------------- */
@@ -578,6 +581,10 @@ function frame(now) {
   FORM_.init({ store, onEdit: () => recompile() });
   SHOW_.initShow({ store, go: h => { location.hash = h; }, myEntry: () => store.get('dance.entry.v1', null) });
   FOLLOW_.init({ store, cam: { start: async () => (S.camReady && video.srcObject ? true : startCamera()), error: () => S.camErr, canvas: overlay, mirror: () => S.cam.mirror }, go: h => { location.hash = h; } });
+  TUNE_.init({ store, room: ROOM_.on, roomDoc: () => ROOM_.state().L.doc, roomPut: ROOM_.put, quiet: () => { if (ROOM_.on()) ROOM_.stop(); else if (S.playing) endPlay(false); },
+    using: () => (ROOM_.on() ? !!(ROOM_.state().L.doc.get('o') || {}).on : S.song === 'mine'), soloChanged: () => { renderSongs(); if (S.song === 'mine') { $('timeline').innerHTML = ''; recompile(); } },
+    use: v => { if (ROOM_.on()) return ROOM_.put([['o', { ...ROOM_.state().L.doc.get('o'), on: v }]]); S.song = v ? 'mine' : 'practice'; store.set('dance.song.v1', S.song); renderSongs(); $('timeline').innerHTML = ''; recompile(); } });
+  if (store.get('dance.song.v1', '') === 'mine') S.song = 'mine';
   ROOM_.init({ store, S, ED, route, renderSlots, recompile, watchEditor, busy: () => !!rec, hideMe: v => { me.visible = !v && S.scr === 'studio'; }, refreshSong: () => { ED.editor.song = song(); $('timeline').innerHTML = ''; }, compiledRoom: () => { ED.editor.song = song(); },
     seed: k => (k === 'body' ? S.slots.map((p, i) => p || normItem('body', DEMO[i])) : S.gslots.map((g, i) => g || DEMO_G[i])), lamps: i => beatLamps.forEach((l, j) => l.classList.toggle('on', j === i)) });
   $('loading').remove(); route(); renderSet(); resize();

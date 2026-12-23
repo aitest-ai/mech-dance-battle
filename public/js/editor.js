@@ -19,6 +19,8 @@ class DanceExtension {
       id: 'dance', name: '舞蹈', ...COLOR,
       blocks: [
         { opcode: 'whenMusic', blockType: 'hat', text: '當音樂開始', isEdgeActivated: false },
+        { opcode: 'whenAll', blockType: 'hat', text: '當大家一起跳', isEdgeActivated: false },
+        { opcode: 'whenMine', blockType: 'hat', text: '當輪到我', isEdgeActivated: false },
         '---',
         { opcode: 'pose', blockType: 'command', text: '擺出舞步 [STEP]', arguments: { STEP: num(1) } },
         { opcode: 'gest', blockType: 'command', text: '擺出手勢 [GEST]', arguments: { GEST: num(1) } },
@@ -29,13 +31,14 @@ class DanceExtension {
         '---',
         { opcode: 'beat', blockType: 'reporter', text: '現在第幾拍' },
         { opcode: 'beats', blockType: 'reporter', text: '這首歌的拍數' },
+        { opcode: 'part', blockType: 'reporter', text: '這一段有幾拍' },
         { opcode: 'bpm', blockType: 'reporter', text: '每分鐘幾拍' },
         { opcode: 'steps', blockType: 'reporter', text: '舞步數量' },
       ],
       menus: { FEET: { acceptReporters: false, items: FEET }, FX: { acceptReporters: false, items: FX } },
     };
   }
-  whenMusic() { return false; }
+  whenMusic() { return false; } whenAll() { return false; } whenMine() { return false; } part() { return 8; }
   pose() {} gest() {} wait() {} hit() {} feet() {} fx() {}
   beat() { return 1; } beats() { return ed.song ? ed.song.beats : 16; } bpm() { return ed.song ? ed.song.bpm : 100; } steps() { return ed.steps || 0; }
 }
@@ -99,7 +102,7 @@ const ALLOW = {
   music: pre('music_', 'playDrumForBeats restForBeats playNoteForBeats setInstrument'),
 };
 const KEEP = new Set(['dance', 'team', 'mechlook', 'motion', 'looks', 'sound', 'events', 'control', 'sensing', 'operators', 'variables', 'myBlocks', 'music']);
-const DROP_BLOCKS = new Set(), ROOM_CAT = new Set(['team', 'motion']), ROOM_BLOCKS = new Set(['control_start_as_clone', 'control_create_clone_of', 'control_delete_this_clone']); // 合舞時走位看流程，沒有伴舞和分身
+const DROP_BLOCKS = new Set(), ROOM_CAT = new Set(['team', 'motion']), ROOM_BLOCKS = new Set(['control_start_as_clone', 'control_create_clone_of', 'control_delete_this_clone']), ONLY_ROOM = new Set(['dance_whenAll', 'dance_whenMine', 'dance_part']); // 合舞時走位看流程，沒有伴舞和分身
 function filterToolbox(xml) {
   if (!xml || xml.includes('data-dance-filtered')) return null;
   const doc = new DOMParser().parseFromString(xml, 'text/xml');
@@ -114,7 +117,7 @@ function filterToolbox(xml) {
     [...c.children].forEach(b => {
       if (b.nodeName !== 'block') return;
       const t = b.getAttribute('type');
-      if ((allow && !allow.includes(t)) || DROP_BLOCKS.has(t) || (ed.room && ROOM_BLOCKS.has(t))) b.remove();
+      if ((allow && !allow.includes(t)) || DROP_BLOCKS.has(t) || (ed.room ? ROOM_BLOCKS : ONLY_ROOM).has(t)) b.remove();
     });
     if (allow) { let prevSep = true; [...c.children].forEach(b => { const sep = b.nodeName === 'sep' || b.nodeName === 'label'; if (sep && prevSep) b.remove(); prevSep = sep; }); }
   });

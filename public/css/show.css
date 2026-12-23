@@ -175,3 +175,17 @@ body.room #pages{display:flex;position:absolute;left:0;right:0;top:0;height:48px
 @media (min-width:901px) and (max-width:1240px){body.room header h1,body.room .logo{display:none}body.room .tab{padding:0 12px}}
 @media (max-width:900px){#flow{position:static;grid-template-columns:1fr}#segs{grid-template-columns:1fr 1fr}#flForms{grid-template-columns:repeat(3,1fr)}[data-scr=team] #lobby{top:auto;width:100vw;max-height:100dvh;padding:26px 22px;background:linear-gradient(#05070b00,#05070bf0 12%)}.lb h2{font-size:44px}body.room header .sp{display:none}body.room .logo{display:none}#ctl{flex-wrap:wrap}}
 body.big #pages{display:none}
+
+/* 合舞：跳法、分數、提示 */
+#flKind{display:flex;gap:6px}#flKind .chip{flex:1;padding:0 4px}#tres{display:none}body.room #tres{display:grid;gap:6px;margin:0 12px}body.big #tres{display:none!important}#tres .sc p{display:none}.two2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.fix{text-align:left;border:0;border-left:4px solid var(--c);background:var(--panel);padding:9px 10px;font-size:14px;line-height:1.4}.fix:hover{background:#17323b}.tc.rest{opacity:.32}
+/* 音樂 */
+#tune{position:absolute;inset:0;overflow:auto;padding:16px;display:grid;grid-template-columns:minmax(320px,1fr) minmax(200px,260px);gap:22px;align-content:start}#tune[hidden]{display:none!important}#tune h2{margin:0;font:400 30px/1.1 var(--title)}#tune h3{margin:14px 0 6px;font:400 20px/1.2 var(--title)}#tune .tr h3:first-child{margin-top:0}
+#tnPat,#tnA,#tnB,#tnS,#tnV,#tnLen{display:flex;flex-wrap:wrap;gap:6px}#tnLen[hidden]{display:none}#tune .tr .chip{flex:1 1 30%}
+.gwrap{margin-top:12px}#tnGrid{display:grid;grid-template-columns:36px repeat(16,minmax(0,1fr));gap:3px;touch-action:none;user-select:none;-webkit-user-select:none}
+.rn{font-size:13px;line-height:28px;color:#c9d6e6;position:sticky;left:0;background:#07090d;z-index:1}.gc{height:28px;border:0;background:#111a27;padding:0}.gc.bt{background:#18243a}.gc.br{box-shadow:-3px 0 0 -1px #52708f}.gc[aria-pressed=true]{background:var(--c)}.gc.on2{outline:2px solid #ffffff99;outline-offset:-2px}#tnGrid [data-r="0"],#tnGrid .d0{margin-top:10px}.gn{font:700 13px var(--hud);color:var(--mute);text-align:center;font-style:normal}
+#tnOrd{display:grid;grid-template-columns:repeat(8,1fr);gap:6px}#tnOrd button{border:1px solid var(--line);border-bottom:4px solid var(--c);background:var(--panel);padding:6px 2px;display:grid;gap:2px;justify-items:center}#tnOrd small{font-size:12px;color:var(--mute)}#tnOrd b{font:700 20px var(--hud);color:var(--c)}#tnOrd .on2{background:#52f6ff2b}
+.spd{display:flex;align-items:center;gap:12px}.spd b{font:700 26px var(--hud);min-width:52px;text-align:center}#tnUse{width:100%;margin-top:18px}
+@media (max-width:1240px){#tune{grid-template-columns:1fr}#tune .tr .chip{flex:1 1 0}#tnGrid{gap:2px}.gc{height:32px}.rn{line-height:32px}}
+@media (max-width:900px){#tune{position:static}#tnOrd{grid-template-columns:repeat(4,1fr)}}
+.chip[aria-pressed="true"]{border-color:var(--cy);background:#52f6ff1f;color:var(--cy)}

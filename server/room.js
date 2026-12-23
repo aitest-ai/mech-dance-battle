@@ -3,7 +3,7 @@
 import { DurableObject } from 'cloudflare:workers';
 
 const MAX_VAL = 24000, MAX_KEYS = 6000, MAX_MSG = 900000, MAX_MEM = 10, KEEP_DAYS = 60, SNAP_MS = 180000, SNAP_MAX = 40, DEAD_MAX = 1500;
-const KEY = /^(n|[pg]:[0-7]|f:[0-3]|s:[0-7]|b:[0-3]:[^\u0000-\u001f]{1,60}|v:[0-4]:[^\u0000-\u001f]{1,80})$/;
+const KEY = /^(n|[pg]:[0-7]|f:[0-3]|s:[0-7]|o|t:[0-3]:(\d|1[0-2])|b:[0-3]:[^\u0000-\u001f]{1,60}|v:[0-4]:[^\u0000-\u001f]{1,80})$/;
 const secOf = k => (k[0] === 'b' ? k.slice(0, 3) : k[0] === 'v' ? 'v' : k[0] === 'p' || k[0] === 'g' ? 'p' : 'm'); // 一個區塊存成一列，少寫幾列
 const OKHOST = h => /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(h) || h === 'mech-dance-battle.vercel.app' || /^mech-dance-battle-[a-z0-9-]+\.vercel\.app$/.test(h);
 const name = s => [...String(s ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').trim()].slice(0, 6).join('') || '同學';

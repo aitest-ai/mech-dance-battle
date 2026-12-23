@@ -1,21 +1,37 @@
 // 合舞共編：文件規則（不需要網路）＋連上本機後端的多人測試（有開 wrangler dev 才跑）
 import assert from 'node:assert/strict';
-import { newDoc, normalize, blocksOf, compileTeam, cleanVal, places, flowOf, projectAll } from '../public/js/roomdoc.js';
+import { newDoc, normalize, blocksOf, compileTeam, cleanVal, places, flowOf, projectAll, scoreTeam, partsOf, fromSb3 } from '../public/js/roomdoc.js';
 import { Link } from '../public/js/roomlink.js';
 import { songById } from '../public/js/songs.js';
+import { build } from '../public/js/starter.js';
 import { DEMO_ENTRIES } from '../public/js/demo.js';
 import * as SC from '../public/js/stagecraft.js';
 const moves = Array.from({ length: 8 }, (_, i) => DEMO_ENTRIES[i].dance.poses[0]), song = songById('final');
 { // 新的一組：四台都能跳、每個值都通過檢查
   const list = newDoc({ moves }), doc = new Map(list); for (const [k, v] of list) assert.ok(cleanVal(k, v) !== null, k);
-  const T = compileTeam(doc, song); assert.equal(T.n, 4); T.list.forEach(c => { assert.equal(c.error, null); assert.ok(c.dance.cues.length > 20); });
+  const T = compileTeam(doc, song); assert.equal(T.n, 4); T.list.forEach(c => { assert.equal(c.error, null); assert.ok(c.dance.cues.length >= 8); });
   const A = T.acts.map(d => SC.cast(d)[0]); let m = 9; for (let t = -1; t < 39; t += 0.05) { const o = A.map(a => SC.actorAt(a, t)); for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) m = Math.min(m, Math.hypot(o[i].x - o[j].x, o[i].z - o[j].z)); } console.log('合舞走位最近的距離', m.toFixed(2)); assert.ok(m > 0.4);
   for (let n = 1; n <= 4; n++) for (const p of places(flowOf(doc), n, [])) { assert.equal(p.length, n); assert.ok(p.every(Boolean)); } JSON.stringify(projectAll(doc));
   assert.equal(cleanVal('b:0:x', { opcode: '<img>' }), null); assert.equal(cleanVal('s:0', { f: '亂寫', c: 0 }), null); }
+{ // 合舞積木、輪流和默契評分
+  const doc = new Map(newDoc({ moves })), F = () => flowOf(doc), run = () => { const T = compileTeam(doc, song); return [T, scoreTeam(T, F(), song.bpm)]; };
+  for (let n = 1; n <= 4; n++) for (const k of ['all', 'turn', 'solo']) { const len = [...Array(n).keys()].map(i => partsOf([{ f: '一字', c: 0, k }], n, i).reduce((s, p) => s + p[2] - p[1], 0)); assert.equal(len.reduce((a, b) => a + b), k === 'all' ? 8 * n : 8); }
+  let [T, R] = run(); console.log('起始合舞', R.each, R.own, R.sync, R.total, R.tips.map(t => t.text)); assert.equal(R.sync, 15); assert.equal(R.tips.length, 0);
+  T.acts.forEach((d, i) => { const P = partsOf(F(), 4, i); assert.ok(d.cues.every(c => P.some(([, a, z]) => c.t >= a * 24 && c.t < z * 24)), '只在自己的段落跳'); });
+  const prog = (i, f) => { for (const k of [...doc.keys()]) if (k.startsWith(`b:${i}:`)) doc.delete(k); for (const [id, b] of Object.entries(fromSb3(build(f).targets[1].blocks, 'z'))) doc.set(`b:${i}:${id}`, b); };
+  const base = b => b.forever([b.pose(1), b.wait(4), b.pose(2), b.wait(4)]), loop = b => b.forever([b.pose(1), b.wait(1), b.pose(2), b.wait(1), b.pose(5), b.wait(2)]), mine = b => b.mine([b.pose(3), b.wait(1), b.pose(4)]);
+  prog(1, b => { b.all([b.wait(0.5), base(b)]); mine(b); }); [T, R] = run(); console.log('2 號慢半拍', R.sync, R.tips.map(t => t.text)); assert.ok(R.sync < 14 && R.tips.some(t => t.i === 1 && /慢了半拍/.test(t.text)));
+  prog(1, b => { b.all([b.forever([b.pose(7), b.wait(4), b.pose(2), b.wait(4)])]); mine(b); }); [T, R] = run(); console.log('2 號跳錯', R.sync, R.tips.map(t => t.text)); assert.ok(R.tips.some(t => /2 號跳舞步 7/.test(t.text)));
+  prog(1, b => { b.all([base(b)]); }); [T, R] = run(); console.log('2 號漏跳', R.sync, R.tips.map(t => t.text)); assert.ok(R.tips.some(t => /輪到 2 號/.test(t.text)));
+  prog(1, b => { b.hat([loop(b)]); }); [T, R] = run(); console.log('2 號一直跳', R.sync, R.tips.map(t => t.text)); assert.ok(R.tips.some(t => /先不要跳/.test(t.text)));
+  prog(1, b => { b.all([b.repeat(b.blk('dance_part'), [b.pose(1), b.wait(1)])]); }); [T, R] = run(); assert.equal(T.acts[1].cues.length, 32, '這一段有幾拍'); }
 let seed = 7; const rnd = n => { seed = (seed * 16807) % 2147483647; return seed % n; };
 // 檢查積木圖沒有斷：每一塊都接在正確的地方、沒有繞圈
 const sound = B => { const seen = new Set(); const go = (id, p) => { assert.ok(B[id], '接到不存在的積木'); assert.ok(!seen.has(id), '同一塊出現兩次'); seen.add(id); assert.equal(B[id].parent, p); if (B[id].next) go(B[id].next, id); for (const i of Object.values(B[id].inputs)) { if (i.block) go(i.block, id); if (i.shadow && i.shadow !== i.block) seen.add(i.shadow); } }; for (const [id, b] of Object.entries(B)) if (b.topLevel) go(id, null); assert.equal(seen.size, Object.keys(B).length, '有積木不見了'); };
 { for (let r = 0; r < 400; r++) { const B = blocksOf(new Map(newDoc({ moves })), 0), ids = Object.keys(B); for (let i = 0; i < 1 + rnd(8); i++) { const a = ids[rnd(ids.length)], c = ids[rnd(ids.length)]; const w = rnd(4); if (!B[a]) continue; if (w === 0) delete B[a]; else if (w === 1) B[a].next = c; else if (w === 2) B[a].parent = c; else { B[a].next = c; if (B[c]) { B[c].parent = a; B[c].topLevel = false; } } } const N = normalize(B); sound(N); assert.equal(JSON.stringify(normalize(N)), JSON.stringify(N)); } }
+{ // 自己做的歌
+  const { PRESETS, presetList, tuneSong, tuneStep, cleanTune } = await import('../public/js/tune.js'); for (let i = 0; i < PRESETS.length; i++) { const d = new Map(presetList(i)); for (const [k, v] of d) assert.deepEqual(cleanTune(k, v), v, k); let n = 0; const V = { tone: (t, a, b, c, v) => { assert.ok(a > 20 && a < 9000 && v < 1); n++; }, pad: () => n++, noise: () => n++ }, s = tuneSong(d, true); assert.equal(s.beats, 64); for (let k = 0; k < 128; k++) tuneStep(V, s, k, k, 0.6); assert.ok(n > 200); }
+  assert.equal(cleanVal('t:0:3', 70000), 70000 & 65535); assert.equal(cleanVal('t:0:12', { a: 'x', b: '開朗', s: 0 }), null); const doc = new Map(newDoc({ moves })); doc.set('o', { ...doc.get('o'), on: true, bpm: 130 }); const { songOf } = await import('../public/js/roomdoc.js'); assert.equal(songOf(doc).bpm, 130); assert.equal(compileTeam(doc, songOf(doc)).acts[0].bpm, 130); }
 console.log('合舞文件通過');
 
 /* ---------------- 真的連上後端 ---------------- */

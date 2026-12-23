@@ -1,5 +1,6 @@
 // 播放歌曲：全部用 Web Audio 合成。拍點以 AudioContext 的時間為準；聲音被瀏覽器擋住時改用電腦時鐘，畫面照樣會動。
-import { scheduleSong } from './songs.js';
+import { scheduleSong, voices } from './songs.js';
+import { tuneStep } from './tune.js';
 
 let actx = null, noiseBuf = null;
 export function audio() {
@@ -17,6 +18,14 @@ export function startSong(song, countIn, vol = 0.75, snd = null, delay = 0.15) {
     stop(soft) { const n = ctx.currentTime; out.gain.cancelScheduledValues(n); out.gain.setValueAtTime(out.gain.value, n); out.gain.linearRampToValueAtTime(0, n + (soft ? 0.6 : 0.05)); setTimeout(() => out.disconnect(), 900); },
   };
 }
+// 「音樂」頁邊播邊改：每次只先排接下來 0.2 秒，改了格子馬上聽得到。range() 回傳 [從第幾格, 到第幾格, 只播哪個段落]
+export function loopTune(get, range) {
+  const ctx = audio(), out = ctx.createGain(), V = voices(ctx, out, noiseBuf), q = []; out.gain.value = 0.75; out.connect(ctx.destination); let i = 0, t = ctx.currentTime + 0.08;
+  const id = setInterval(() => { const s = get(), spb = 60 / s.bpm; if (t < ctx.currentTime) t = ctx.currentTime + 0.05; while (t < ctx.currentTime + 0.2) { const [a, z, p] = range(); if (i >= z - a) i = 0; tuneStep(V, p == null ? s : { ...s, ord: [p] }, a + i, t, spb); q.push([a + i, t]); if (q.length > 12) q.shift(); i++; t += spb / 2; } }, 40);
+  return { step: () => { let k = -1; for (const [n, at] of q) if (at <= ctx.currentTime) k = n; return k; }, stop() { clearInterval(id); const n = ctx.currentTime; out.gain.setValueAtTime(0.75, n); out.gain.linearRampToValueAtTime(0, n + 0.05); setTimeout(() => out.disconnect(), 300); } };
+}
+// 點一格先聽聽看：row 是 tune.js 的列
+export function tapTune(song, row) { const ctx = audio(), out = ctx.createGain(); out.gain.value = 0.75; out.connect(ctx.destination); const r = Array(12).fill(0); r[row] = 1; tuneStep(voices(ctx, out, noiseBuf), { ...song, ord: [0], pat: [{ r, c: { a: '沒有', b: '沒有', s: 0 } }] }, 0, ctx.currentTime + 0.01, 60 / song.bpm); setTimeout(() => out.disconnect(), 1500); }
 // 觀眾歡呼：用雜訊濾成人群的聲音
 export function cheer(big) {
   const ctx = audio(), t = ctx.currentTime, d = big ? 2.6 : 1.4, g = ctx.createGain(); g.connect(ctx.destination);
