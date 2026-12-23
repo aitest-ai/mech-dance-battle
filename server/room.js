@@ -78,20 +78,21 @@ export class Room extends DurableObject {
   }
   sendVers(ws) { ws.send(JSON.stringify({ t: 'vers', list: [...this.db.exec('SELECT id, t, who FROM ver ORDER BY id DESC')] })); }
   async set(ws, me, o) {
-    const now = Date.now(), seen = +o.seen || 0, dead = [], out = [], dirty = new Set(), list = Array.isArray(o.m) ? o.m.slice(0, MAX_KEYS) : []; let n = this.size(); const seq = this.seq + 1;
+    const now = Date.now(), seen = +o.seen || 0, dead = [], out = [], val = [], dirty = new Set(), list = Array.isArray(o.m) ? o.m.slice(0, MAX_KEYS) : []; let n = this.size(); const seq = this.seq + 1;
     const good = list.filter(e => Array.isArray(e) && typeof e[0] === 'string' && KEY.test(e[0]) && (e[1] === null || (e[1] !== undefined && JSON.stringify(e[1]).length <= MAX_VAL)));
     for (const e of list) if (!good.includes(e) && Array.isArray(e)) dead.push(String(e[0]));
     if (seen < this.epoch) dead.push(...good.map(e => e[0])); // 整份換回舊版本之後才到的修改，不算
     else {
       if (good.length && now - this.snapAt > SNAP_MS) this.snap([...this.who].join('、')), this.who.clear(); // 每隔幾分鐘，改之前先留一版
-      for (const [k, v] of good) {
+      for (let [k, v] of good) {
         const sk = secOf(k), s = this.sec(sk);
+        if (v && Array.isArray(v.x)) { if (!/^t:\d:(\d|1[01])$/.test(k)) { dead.push(k); continue; } v = ((s.a.get(k) | 0) | v.x[0]) & ~v.x[1] & 65535; val.push([k, v]); } // 音樂的一列：開哪幾格、關哪幾格，照順序套用
         if (v === null) { if (s.a.delete(k)) n--; s.d.delete(k); s.d.set(k, seq); } else { if (s.d.get(k) > seen) { dead.push(k); continue; } if (!s.a.has(k)) { if (n >= MAX_KEYS) { dead.push(k); continue; } n++; } s.a.set(k, v); s.d.delete(k); } // 別人已經刪掉、我還不知道 → 刪除為準
         s.q = seq; dirty.add(sk); out.push([k, v]);
       }
     }
     if (out.length) { this.seq = seq; for (const k of dirty) this.save(k); this.who.add(me.name); this.tell({ t: 'set', m: out, seq, by: me.id }, ws); await this.renew(); }
-    ws.send(JSON.stringify({ t: 'ack', id: o.id, seq: this.seq, dead }));
+    ws.send(JSON.stringify({ t: 'ack', id: o.id, seq: this.seq, dead, val }));
   }
   back(me, id) {
     const v = [...this.db.exec('SELECT data FROM ver WHERE id = ?', id)][0]; if (!v) return; this.snap(me.name); // 換回去之前，現在的樣子也留一版
